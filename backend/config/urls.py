@@ -29,4 +29,7 @@ urlpatterns = [
 
     # Analytics
     path("api/analytics/", include("apps.analytics.urls")),
+
+    # Recommendations
+    path("api/recommendations/", include("apps.recommendations.urls")),
 ]
