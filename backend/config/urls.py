@@ -8,4 +8,7 @@ urlpatterns = [
 
     # Profiles API
     path("api/profiles/", include("apps.profiles.urls")),
+
+    # Companies API
+    path("api/companies/", include("apps.companies.urls")),
 ]
