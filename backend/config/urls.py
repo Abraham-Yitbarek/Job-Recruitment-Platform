@@ -26,4 +26,7 @@ urlpatterns = [
 
     # Notifications
     path("api/notifications/", include("apps.notifications.urls")),
+
+    # Analytics
+    path("api/analytics/", include("apps.analytics.urls")),
 ]
