@@ -2,6 +2,8 @@
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
 
+from apps.common.models import UUIDModel
+
 
 class UserManager(BaseUserManager):
     """Custom manager for email-based user authentication."""
@@ -52,6 +54,13 @@ class User(AbstractUser):
         db_index=True,
     )
 
+    google_id = models.CharField(
+        max_length=255,
+        unique=True,
+        null=True,
+        blank=True,
+    )
+
     user_type = models.CharField(
         max_length=20,
         choices=UserType.choices,
@@ -67,3 +76,75 @@ class User(AbstractUser):
 
     def __str__(self):
         return self.email
+
+
+class EmailVerificationToken(UUIDModel):
+    """Stores hashed email verification tokens."""
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="email_verification_tokens",
+    )
+
+    token_hash = models.CharField(
+        max_length=64,
+        unique=True,
+    )
+
+    expires_at = models.DateTimeField()
+
+    used_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["user", "expires_at"],
+                name="email_token_user_exp_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Email verification - {self.user.email}"
+
+
+class PasswordResetToken(UUIDModel):
+    """Stores hashed password reset tokens."""
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="password_reset_tokens",
+    )
+
+    token_hash = models.CharField(
+        max_length=64,
+        unique=True,
+    )
+
+    expires_at = models.DateTimeField()
+
+    used_at = models.DateTimeField(
+        null=True,
+        blank=True,
+    )
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(
+                fields=["user", "expires_at"],
+                name="password_token_user_exp_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Password reset - {self.user.email}"
