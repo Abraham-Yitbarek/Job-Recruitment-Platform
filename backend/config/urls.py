@@ -14,4 +14,7 @@ urlpatterns = [
 
     # Jobs API
     path("api/jobs/", include("apps.jobs.urls")),
+
+    # Resumes API
+    path("api/resumes/", include("apps.resumes.urls")),
 ]
