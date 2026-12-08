@@ -13,9 +13,35 @@ import {
   Share2,
   CheckCircle2,
   GraduationCap,
+  FileText,
+  Send,
+  X,
 } from 'lucide-react'
 
 import jobService from '../../services/jobService'
+import resumeService from '../../services/resumeService'
+import applicationService from '../../services/applicationService'
+
+const getList = (response) => {
+  if (Array.isArray(response)) return response
+  return response?.results || []
+}
+
+const getErrorMessage = (err, fallback) => {
+  const data = err.response?.data
+
+  if (typeof data === 'string') return data
+  if (data?.detail) return data.detail
+  if (data?.non_field_errors?.length) return data.non_field_errors[0]
+
+  if (data && typeof data === 'object') {
+    const firstError = Object.values(data).flat(Infinity)[0]
+
+    if (typeof firstError === 'string') return firstError
+  }
+
+  return fallback
+}
 
 const formatLabel = (value) => {
   if (!value) return 'Not specified'
@@ -145,8 +171,20 @@ function JobDetailsPage() {
   const [job, setJob] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+
   const [savedJobId, setSavedJobId] = useState(null)
   const [saving, setSaving] = useState(false)
+
+  // Application state
+  const [resumes, setResumes] = useState([])
+  const [selectedResume, setSelectedResume] = useState('')
+  const [coverLetter, setCoverLetter] = useState('')
+  const [showApplicationForm, setShowApplicationForm] = useState(false)
+  const [application, setApplication] = useState(null)
+  const [loadingApplicationData, setLoadingApplicationData] = useState(false)
+  const [submittingApplication, setSubmittingApplication] = useState(false)
+  const [applicationError, setApplicationError] = useState('')
+  const [applicationSuccess, setApplicationSuccess] = useState('')
 
   useEffect(() => {
     loadJob()
@@ -157,17 +195,25 @@ function JobDetailsPage() {
     setError('')
     setJob(null)
     setSavedJobId(null)
+    setApplication(null)
+    setResumes([])
 
     try {
       const jobData = await jobService.getJob(id)
       setJob(jobData)
 
       if (localStorage.getItem('access_token')) {
-        try {
-          const savedResponse = await jobService.getSavedJobs()
-          const savedList = Array.isArray(savedResponse)
-            ? savedResponse
-            : savedResponse?.results || []
+        setLoadingApplicationData(true)
+
+        const results = await Promise.allSettled([
+          jobService.getSavedJobs(),
+          resumeService.getResumes(),
+          applicationService.getMyApplications(),
+        ])
+
+        // Saved jobs
+        if (results[0].status === 'fulfilled') {
+          const savedList = getList(results[0].value)
 
           const saved = savedList.find(
             (item) => item.job === jobData.id
@@ -176,9 +222,38 @@ function JobDetailsPage() {
           if (saved) {
             setSavedJobId(saved.id)
           }
-        } catch {
-          setSavedJobId(null)
         }
+
+        // Uploaded resumes
+        if (results[1].status === 'fulfilled') {
+          const resumeList = getList(results[1].value)
+          setResumes(resumeList)
+
+          const defaultResume = resumeList.find(
+            (resume) => resume.is_default
+          )
+
+          if (defaultResume) {
+            setSelectedResume(defaultResume.id)
+          } else if (resumeList.length > 0) {
+            setSelectedResume(resumeList[0].id)
+          }
+        }
+
+        // Existing application
+        if (results[2].status === 'fulfilled') {
+          const applicationList = getList(results[2].value)
+
+          const existingApplication = applicationList.find(
+            (item) => item.job === jobData.id
+          )
+
+          if (existingApplication) {
+            setApplication(existingApplication)
+          }
+        }
+
+        setLoadingApplicationData(false)
       }
     } catch (err) {
       setError(
@@ -187,6 +262,7 @@ function JobDetailsPage() {
       )
     } finally {
       setLoading(false)
+      setLoadingApplicationData(false)
     }
   }
 
@@ -237,15 +313,64 @@ function JobDetailsPage() {
     }
   }
 
-  const handleApply = () => {
+  const handleOpenApplication = () => {
     if (!localStorage.getItem('access_token')) {
       window.alert('Please log in to apply for this job.')
       return
     }
 
-    window.alert(
-      'Job application submission will be available when the applications feature is connected.'
-    )
+    if (application) return
+
+    setApplicationError('')
+    setApplicationSuccess('')
+    setShowApplicationForm(true)
+  }
+
+  const handleSubmitApplication = async (event) => {
+    event.preventDefault()
+
+    if (!selectedResume) {
+      setApplicationError('Please select a resume before applying.')
+      return
+    }
+
+    if (submittingApplication) return
+
+    setSubmittingApplication(true)
+    setApplicationError('')
+    setApplicationSuccess('')
+
+    try {
+      const submittedApplication = await applicationService.applyForJob({
+        job: job.id,
+        resume: selectedResume,
+        cover_letter: coverLetter.trim(),
+      })
+
+      setApplication(submittedApplication)
+      setShowApplicationForm(false)
+      setCoverLetter('')
+
+      setApplicationSuccess(
+        'Your application has been submitted successfully!'
+      )
+    } catch (err) {
+      setApplicationError(
+        getErrorMessage(
+          err,
+          'Unable to submit your application. Please try again.'
+        )
+      )
+    } finally {
+      setSubmittingApplication(false)
+    }
+  }
+
+  const handleCloseApplicationForm = () => {
+    if (submittingApplication) return
+
+    setShowApplicationForm(false)
+    setApplicationError('')
   }
 
   if (loading) {
@@ -373,10 +498,15 @@ function JobDetailsPage() {
             <div className="mt-7 flex flex-wrap gap-3">
               <button
                 type="button"
-                onClick={handleApply}
-                className="flex-1 rounded-xl bg-blue-700 px-7 py-3.5 font-semibold text-white transition hover:bg-blue-800 sm:flex-none"
+                onClick={handleOpenApplication}
+                disabled={!!application || loadingApplicationData}
+                className={`flex-1 rounded-xl px-7 py-3.5 font-semibold transition sm:flex-none ${
+                  application
+                    ? 'cursor-not-allowed bg-emerald-50 text-emerald-700'
+                    : 'bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-60'
+                }`}
               >
-                Apply for this job
+                {application ? 'Already applied' : 'Apply for this job'}
               </button>
 
               <button
@@ -412,7 +542,181 @@ function JobDetailsPage() {
                 {error}
               </p>
             )}
+
+            {applicationSuccess && (
+              <div className="mt-5 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                <CheckCircle2
+                  size={20}
+                  className="mt-0.5 shrink-0 text-emerald-600"
+                />
+
+                <p className="text-sm font-medium text-emerald-700">
+                  {applicationSuccess}
+                </p>
+              </div>
+            )}
+
+            {application && (
+              <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                <div className="flex items-center gap-2 text-emerald-700">
+                  <CheckCircle2 size={19} />
+
+                  <p className="text-sm font-semibold">
+                    You have applied for this position.
+                  </p>
+                </div>
+
+                <p className="mt-2 text-sm text-emerald-700">
+                  Application status:{' '}
+                  <span className="font-semibold">
+                    {formatLabel(application.status)}
+                  </span>
+                </p>
+
+                <p className="mt-1 text-xs text-emerald-600">
+                  Submitted on {formatDate(application.applied_at)}
+                </p>
+              </div>
+            )}
           </section>
+
+          {/* Application form */}
+          {showApplicationForm && (
+            <section
+              className="mt-6 rounded-2xl border border-blue-200 bg-white p-7"
+              id="application-form"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900">
+                    Apply for this position
+                  </h2>
+
+                  <p className="mt-2 text-sm text-slate-500">
+                    Select your CV and provide an optional cover letter.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleCloseApplicationForm}
+                  disabled={submittingApplication}
+                  className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-50"
+                  aria-label="Close application form"
+                >
+                  <X size={21} />
+                </button>
+              </div>
+
+              <form
+                onSubmit={handleSubmitApplication}
+                className="mt-7 space-y-6"
+              >
+                <div>
+                  <label
+                    htmlFor="application-resume"
+                    className="mb-2 block text-sm font-semibold text-slate-700"
+                  >
+                    Select your CV <span className="text-red-500">*</span>
+                  </label>
+
+                  {resumes.length > 0 ? (
+                    <>
+                      <select
+                        id="application-resume"
+                        value={selectedResume}
+                        onChange={(event) =>
+                          setSelectedResume(event.target.value)
+                        }
+                        required
+                        className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                      >
+                        <option value="">Choose a resume</option>
+
+                        {resumes.map((resume) => (
+                          <option key={resume.id} value={resume.id}>
+                            {resume.title || resume.original_filename}
+                            {resume.is_default ? ' (Default)' : ''}
+                          </option>
+                        ))}
+                      </select>
+
+                      <p className="mt-2 text-xs text-slate-400">
+                        The selected CV will be attached to your application.
+                      </p>
+                    </>
+                  ) : (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                      <p className="text-sm text-amber-800">
+                        You haven't uploaded a CV yet. Upload one before applying.
+                      </p>
+
+                      <Link
+                        to="/job-seeker/resumes"
+                        className="mt-3 inline-flex items-center gap-2 text-sm font-semibold text-blue-700 hover:text-blue-800"
+                      >
+                        <FileText size={17} />
+                        Manage my resumes
+                      </Link>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="application-cover-letter"
+                    className="mb-2 block text-sm font-semibold text-slate-700"
+                  >
+                    Cover letter <span className="font-normal text-slate-400">(Optional)</span>
+                  </label>
+
+                  <textarea
+                    id="application-cover-letter"
+                    rows={7}
+                    value={coverLetter}
+                    onChange={(event) => setCoverLetter(event.target.value)}
+                    placeholder="Introduce yourself and explain why you are a good fit for this position..."
+                    className="w-full resize-y rounded-xl border border-slate-200 px-4 py-3 text-sm leading-7 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                  />
+                </div>
+
+                {applicationError && (
+                  <div className="rounded-xl border border-red-200 bg-red-50 p-4">
+                    <p className="text-sm text-red-700">
+                      {applicationError}
+                    </p>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="submit"
+                    disabled={
+                      submittingApplication ||
+                      resumes.length === 0 ||
+                      !selectedResume
+                    }
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-7 py-3.5 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Send size={17} />
+
+                    {submittingApplication
+                      ? 'Submitting...'
+                      : 'Submit application'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleCloseApplicationForm}
+                    disabled={submittingApplication}
+                    className="rounded-xl border border-slate-200 px-6 py-3.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            </section>
+          )}
 
           {/* Job description */}
           <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-7">
@@ -485,6 +789,7 @@ function JobDetailsPage() {
                     className="rounded-lg bg-slate-100 px-4 py-2 text-sm text-slate-700"
                   >
                     {item.skill_name || 'Skill'}
+
                     <span className="ml-2 text-xs text-slate-400">
                       {item.is_required ? 'Required' : 'Preferred'}
                     </span>
@@ -508,6 +813,7 @@ function JobDetailsPage() {
 
                 <div>
                   <p className="text-xs text-slate-400">Salary</p>
+
                   <p className="mt-1 text-sm font-semibold text-slate-800">
                     {formatSalary(job)}
                   </p>
@@ -519,6 +825,7 @@ function JobDetailsPage() {
 
                 <div>
                   <p className="text-xs text-slate-400">Employment type</p>
+
                   <p className="mt-1 text-sm font-semibold text-slate-800">
                     {formatLabel(job.employment_type)}
                   </p>
@@ -530,6 +837,7 @@ function JobDetailsPage() {
 
                 <div>
                   <p className="text-xs text-slate-400">Experience level</p>
+
                   <p className="mt-1 text-sm font-semibold text-slate-800">
                     {formatLabel(job.experience_level)}
                   </p>
@@ -543,6 +851,7 @@ function JobDetailsPage() {
                   <p className="text-xs text-slate-400">
                     Application deadline
                   </p>
+
                   <p className="mt-1 text-sm font-semibold text-slate-800">
                     {formatDate(job.application_deadline)}
                   </p>
@@ -554,6 +863,7 @@ function JobDetailsPage() {
 
                 <div>
                   <p className="text-xs text-slate-400">Date posted</p>
+
                   <p className="mt-1 text-sm font-semibold text-slate-800">
                     {formatPostedDate(job.published_at || job.created_at)}
                   </p>
@@ -565,6 +875,7 @@ function JobDetailsPage() {
 
                 <div>
                   <p className="text-xs text-slate-400">Location</p>
+
                   <p className="mt-1 text-sm font-semibold text-slate-800">
                     {getLocation(job)}
                   </p>

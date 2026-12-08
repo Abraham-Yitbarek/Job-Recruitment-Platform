@@ -22,6 +22,9 @@ import ExperiencePage from './pages/job-seeker/ExperiencePage'
 import SkillsPage from './pages/job-seeker/SkillsPage'
 import LanguagesPage from './pages/job-seeker/LanguagesPage'
 import ResumesPage from './pages/job-seeker/ResumesPage'
+import ApplicationsPage from './pages/job-seeker/ApplicationsPage'
+import ApplicationDetailsPage from './pages/job-seeker/ApplicationDetailsPage'
+import SavedJobsPage from './pages/job-seeker/SavedJobsPage'
 
 // Employer pages
 import EmployerDashboard from './pages/employer/DashboardPage'
@@ -101,6 +104,18 @@ function App() {
           <Route
             path="/job-seeker/resumes"
             element={<ResumesPage />}
+          />
+          <Route
+            path="/job-seeker/applications"
+            element={<ApplicationsPage />}
+          />
+          <Route
+            path="/job-seeker/saved-jobs"
+            element={<SavedJobsPage />}
+          />
+          <Route
+            path="/job-seeker/applications/:id"
+            element={<ApplicationDetailsPage />}
           />
         </Route>
 

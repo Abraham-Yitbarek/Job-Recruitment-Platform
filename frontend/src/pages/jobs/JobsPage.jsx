@@ -9,48 +9,148 @@ import {
   Building2,
   SlidersHorizontal,
   Bookmark,
+  ChevronDown,
 } from 'lucide-react'
 
 import jobService from '../../services/jobService'
 
+const sampleJobs = [
+  {
+    id: 'sample-1',
+    title: 'Senior Software Engineer',
+    company_name: 'EthioTech Solutions',
+    location: 'Addis Ababa, Ethiopia',
+    employment_type: 'FULL_TIME',
+    location_type: 'HYBRID',
+    salary: 'Negotiable',
+    category_name: 'Technology',
+    posted: '2 days ago',
+    featured: true,
+    isSample: true,
+  },
+  {
+    id: 'sample-2',
+    title: 'UI/UX Product Designer',
+    company_name: 'Creative Digital Agency',
+    location: 'Addis Ababa, Ethiopia',
+    employment_type: 'FULL_TIME',
+    location_type: 'REMOTE',
+    salary: 'Negotiable',
+    category_name: 'Design',
+    posted: '1 day ago',
+    featured: false,
+    isSample: true,
+  },
+  {
+    id: 'sample-3',
+    title: 'Financial Analyst',
+    company_name: 'East Africa Finance',
+    location: 'Addis Ababa, Ethiopia',
+    employment_type: 'FULL_TIME',
+    location_type: 'ONSITE',
+    salary: 'ETB 25,000 - 40,000',
+    category_name: 'Finance',
+    posted: '3 days ago',
+    featured: false,
+    isSample: true,
+  },
+  {
+    id: 'sample-4',
+    title: 'Digital Marketing Specialist',
+    company_name: 'Growth Media Ethiopia',
+    location: 'Remote',
+    employment_type: 'CONTRACT',
+    location_type: 'REMOTE',
+    salary: 'Negotiable',
+    category_name: 'Marketing',
+    posted: '4 days ago',
+    featured: false,
+    isSample: true,
+  },
+  {
+    id: 'sample-5',
+    title: 'Human Resources Manager',
+    company_name: 'Horizon Business Group',
+    location: 'Addis Ababa, Ethiopia',
+    employment_type: 'FULL_TIME',
+    location_type: 'ONSITE',
+    salary: 'Negotiable',
+    category_name: 'Human Resources',
+    posted: '5 days ago',
+    featured: false,
+    isSample: true,
+  },
+]
+
 const employmentTypes = [
-  { value: 'FULL_TIME', label: 'Full-time' },
-  { value: 'PART_TIME', label: 'Part-time' },
-  { value: 'CONTRACT', label: 'Contract' },
-  { value: 'TEMPORARY', label: 'Temporary' },
-  { value: 'INTERNSHIP', label: 'Internship' },
-  { value: 'FREELANCE', label: 'Freelance' },
+  { label: 'Full-time', value: 'FULL_TIME' },
+  { label: 'Part-time', value: 'PART_TIME' },
+  { label: 'Contract', value: 'CONTRACT' },
+  { label: 'Temporary', value: 'TEMPORARY' },
+  { label: 'Internship', value: 'INTERNSHIP' },
+  { label: 'Freelance', value: 'FREELANCE' },
 ]
 
-const workplaceTypes = [
-  { value: 'ONSITE', label: 'On-site' },
-  { value: 'REMOTE', label: 'Remote' },
-  { value: 'HYBRID', label: 'Hybrid' },
+const fallbackCategories = [
+  'Technology',
+  'Design',
+  'Finance',
+  'Marketing',
+  'Healthcare',
+  'Education',
+  'Human Resources',
 ]
 
-const getList = (data) => {
-  if (Array.isArray(data)) return data
-  if (Array.isArray(data?.results)) return data.results
+const getList = (response) => {
+  if (Array.isArray(response)) return response
+  if (Array.isArray(response?.results)) return response.results
   return []
 }
 
-const formatLabel = (value) => {
-  if (!value) return ''
-  return value
-    .toLowerCase()
-    .split('_')
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ')
+const formatEmploymentType = (value) => {
+  const type = employmentTypes.find((item) => item.value === value)
+  return type?.label || value?.replaceAll('_', ' ') || 'Not specified'
 }
 
-const formatDate = (date) => {
+const formatWorkplace = (value) => {
+  const workplaces = {
+    ONSITE: 'On-site',
+    REMOTE: 'Remote',
+    HYBRID: 'Hybrid',
+  }
+
+  return workplaces[value] || value || 'Not specified'
+}
+
+const formatSalary = (job) => {
+  if (job.salary) return job.salary
+
+  if (!job.show_salary || (job.salary_min == null && job.salary_max == null)) {
+    return 'Negotiable'
+  }
+
+  const currency = job.salary_currency || 'ETB'
+  const period = job.salary_period
+    ? ` / ${job.salary_period.toLowerCase()}`
+    : ''
+
+  if (job.salary_min != null && job.salary_max != null) {
+    return `${currency} ${Number(job.salary_min).toLocaleString()} - ${Number(job.salary_max).toLocaleString()}${period}`
+  }
+
+  if (job.salary_min != null) {
+    return `From ${currency} ${Number(job.salary_min).toLocaleString()}${period}`
+  }
+
+  return `Up to ${currency} ${Number(job.salary_max).toLocaleString()}${period}`
+}
+
+const formatPostedDate = (date) => {
   if (!date) return 'Recently posted'
 
   const postedDate = new Date(date)
 
-  if (Number.isNaN(postedDate.getTime())) {
-    return 'Recently posted'
-  }
+  if (Number.isNaN(postedDate.getTime())) return 'Recently posted'
 
   const days = Math.floor(
     (Date.now() - postedDate.getTime()) / (1000 * 60 * 60 * 24)
@@ -58,72 +158,37 @@ const formatDate = (date) => {
 
   if (days <= 0) return 'Today'
   if (days === 1) return '1 day ago'
-  if (days < 30) return `${days} days ago`
+  if (days < 7) return `${days} days ago`
+  if (days < 30) return `${Math.floor(days / 7)} weeks ago`
 
-  const months = Math.floor(days / 30)
-
-  if (months === 1) return '1 month ago'
-  if (months < 12) return `${months} months ago`
-
-  const years = Math.floor(months / 12)
-  return years === 1 ? '1 year ago' : `${years} years ago`
+  return `${Math.floor(days / 30)} months ago`
 }
 
-const formatSalary = (job) => {
-  if (!job.show_salary) return 'Salary not disclosed'
-
-  if (job.salary_min == null && job.salary_max == null) {
-    return 'Negotiable'
-  }
-
-  const currency = job.salary_currency || 'ETB'
-
-  const formatAmount = (amount) =>
-    Number(amount).toLocaleString(undefined, {
-      maximumFractionDigits: 2,
-    })
-
-  let salary = ''
-
-  if (job.salary_min != null && job.salary_max != null) {
-    salary = `${formatAmount(job.salary_min)} - ${formatAmount(job.salary_max)}`
-  } else if (job.salary_min != null) {
-    salary = `From ${formatAmount(job.salary_min)}`
-  } else {
-    salary = `Up to ${formatAmount(job.salary_max)}`
-  }
-
-  const period = job.salary_period
-    ? ` / ${formatLabel(job.salary_period)}`
-    : ''
-
-  return `${currency} ${salary}${period}`
-}
-
-const getLocation = (job) => {
-  if (job.location_type === 'REMOTE') {
-    return job.country ? `Remote · ${job.country}` : 'Remote'
-  }
-
-  return [job.city, job.region, job.country]
-    .filter(Boolean)
-    .join(', ') || 'Location not specified'
-}
+const normalizeJob = (job) => ({
+  ...job,
+  company_name: job.company_name || job.company?.name || 'Company',
+  location:
+    job.location ||
+    [job.city, job.region, job.country].filter(Boolean).join(', ') ||
+    'Location not specified',
+  category_name: job.category_name || job.category?.name || 'Other',
+  salary: formatSalary(job),
+  posted: job.posted || formatPostedDate(job.created_at),
+  isSample: false,
+})
 
 function JobsPage() {
-  const [jobs, setJobs] = useState([])
-  const [categories, setCategories] = useState([])
-  const [savedJobs, setSavedJobs] = useState({})
-
   const [search, setSearch] = useState('')
   const [location, setLocation] = useState('')
   const [selectedTypes, setSelectedTypes] = useState([])
   const [selectedCategories, setSelectedCategories] = useState([])
-  const [selectedWorkplaces, setSelectedWorkplaces] = useState([])
-
+  const [jobs, setJobs] = useState([])
+  const [categories, setCategories] = useState([])
+  const [savedJobs, setSavedJobs] = useState({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [savingJob, setSavingJob] = useState(null)
+  const [savingJobId, setSavingJobId] = useState(null)
+  const [sortBy, setSortBy] = useState('recent')
 
   useEffect(() => {
     loadPageData()
@@ -139,11 +204,19 @@ function JobsPage() {
         jobService.getCategories(),
       ])
 
-      setJobs(getList(jobsResponse))
-      setCategories(getList(categoriesResponse))
+      const backendJobs = getList(jobsResponse).map(normalizeJob)
+      const backendCategories = getList(categoriesResponse)
 
-      // Saved jobs require authentication.
-      if (localStorage.getItem('access_token')) {
+      // Use the original sample listings when the API has no published jobs.
+      setJobs(backendJobs.length > 0 ? backendJobs : sampleJobs)
+      setCategories(
+        backendCategories.length > 0
+          ? backendCategories
+          : fallbackCategories.map((name) => ({ id: name, name }))
+      )
+
+      // Only backend jobs can be saved.
+      if (localStorage.getItem('access_token') && backendJobs.length > 0) {
         try {
           const savedResponse = await jobService.getSavedJobs()
           const savedList = getList(savedResponse)
@@ -151,9 +224,10 @@ function JobsPage() {
           const savedMap = {}
 
           savedList.forEach((saved) => {
-            if (saved.job) {
-              savedMap[saved.job] = saved.id
-            }
+            const jobId =
+              typeof saved.job === 'object' ? saved.job.id : saved.job
+
+            if (jobId) savedMap[jobId] = saved.id
           })
 
           setSavedJobs(savedMap)
@@ -162,10 +236,10 @@ function JobsPage() {
         }
       }
     } catch (err) {
-      setError(
-        err.response?.data?.detail ||
-          'Unable to load jobs. Please try again.'
-      )
+      console.error('Failed to load jobs:', err)
+      setJobs(sampleJobs)
+      setCategories(fallbackCategories.map((name) => ({ id: name, name })))
+      setError('Showing sample opportunities because live jobs could not be loaded.')
     } finally {
       setLoading(false)
     }
@@ -179,81 +253,19 @@ function JobsPage() {
     )
   }
 
-  const filteredJobs = useMemo(() => {
-    return jobs.filter((job) => {
-      const searchTerm = search.trim().toLowerCase()
-      const locationTerm = location.trim().toLowerCase()
-
-      const matchesSearch =
-        !searchTerm ||
-        [
-          job.title,
-          job.company_name,
-          job.description,
-          job.requirements,
-          job.responsibilities,
-        ]
-          .filter(Boolean)
-          .some((value) => value.toLowerCase().includes(searchTerm))
-
-      const jobLocation = getLocation(job).toLowerCase()
-
-      const matchesLocation =
-        !locationTerm || jobLocation.includes(locationTerm)
-
-      const matchesType =
-        selectedTypes.length === 0 ||
-        selectedTypes.includes(job.employment_type)
-
-      const matchesCategory =
-        selectedCategories.length === 0 ||
-        selectedCategories.includes(job.category)
-
-      const matchesWorkplace =
-        selectedWorkplaces.length === 0 ||
-        selectedWorkplaces.includes(job.location_type)
-
-      return (
-        matchesSearch &&
-        matchesLocation &&
-        matchesType &&
-        matchesCategory &&
-        matchesWorkplace
-      )
-    })
-  }, [
-    jobs,
-    search,
-    location,
-    selectedTypes,
-    selectedCategories,
-    selectedWorkplaces,
-  ])
-
-  const clearFilters = () => {
-    setSelectedTypes([])
-    setSelectedCategories([])
-    setSelectedWorkplaces([])
-    setSearch('')
-    setLocation('')
-  }
-
   const handleSaveJob = async (job) => {
+    if (job.isSample) return
+
     if (!localStorage.getItem('access_token')) {
       setError('Please sign in to save jobs.')
       return
     }
 
-    if (savingJob === job.id) return
-
-    setSavingJob(job.id)
-    setError('')
+    setSavingJobId(job.id)
 
     try {
-      const savedJobId = savedJobs[job.id]
-
-      if (savedJobId) {
-        await jobService.removeSavedJob(savedJobId)
+      if (savedJobs[job.id]) {
+        await jobService.removeSavedJob(savedJobs[job.id])
 
         setSavedJobs((previous) => {
           const updated = { ...previous }
@@ -261,26 +273,63 @@ function JobsPage() {
           return updated
         })
       } else {
-        const saved = await jobService.saveJob(job.id)
+        const response = await jobService.saveJob(job.id)
 
         setSavedJobs((previous) => ({
           ...previous,
-          [job.id]: saved.id,
+          [job.id]: response.id,
         }))
       }
     } catch (err) {
-      setError(
-        err.response?.data?.detail ||
-          'Unable to update your saved jobs. Please try again.'
-      )
+      console.error('Failed to update saved job:', err)
+      setError('Could not update your saved jobs. Please try again.')
     } finally {
-      setSavingJob(null)
+      setSavingJobId(null)
     }
   }
 
+  const filteredJobs = useMemo(() => {
+    let result = jobs.filter((job) => {
+      const searchText = search.toLowerCase()
+      const locationText = location.toLowerCase()
+
+      const matchesSearch =
+        !searchText ||
+        job.title?.toLowerCase().includes(searchText) ||
+        job.company_name?.toLowerCase().includes(searchText) ||
+        job.description?.toLowerCase().includes(searchText)
+
+      const matchesLocation =
+        !locationText || job.location?.toLowerCase().includes(locationText)
+
+      const matchesType =
+        selectedTypes.length === 0 ||
+        selectedTypes.includes(job.employment_type)
+
+      const matchesCategory =
+        selectedCategories.length === 0 ||
+        selectedCategories.includes(job.category_name)
+
+      return (
+        matchesSearch &&
+        matchesLocation &&
+        matchesType &&
+        matchesCategory
+      )
+    })
+
+    if (sortBy === 'recent') {
+      result = [...result].sort((a, b) => {
+        if (a.isSample || b.isSample) return 0
+        return new Date(b.created_at || 0) - new Date(a.created_at || 0)
+      })
+    }
+
+    return result
+  }, [jobs, search, location, selectedTypes, selectedCategories, sortBy])
+
   return (
     <div className="min-h-screen bg-slate-50">
-      {/* Page heading */}
       <section className="border-b border-slate-200 bg-white">
         <div className="mx-auto max-w-7xl px-6 py-12">
           <p className="text-sm font-semibold uppercase tracking-wider text-blue-700">
@@ -295,7 +344,6 @@ function JobsPage() {
             Discover jobs that match your skills, experience, and ambitions.
           </p>
 
-          {/* Search */}
           <div className="mt-8 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm sm:flex-row">
             <div className="flex flex-1 items-center gap-3 px-3">
               <Search size={20} className="text-slate-400" />
@@ -323,10 +371,6 @@ function JobsPage() {
 
             <button
               type="button"
-              onClick={() => {
-                setSearch(search.trim())
-                setLocation(location.trim())
-              }}
               className="rounded-xl bg-blue-700 px-8 py-3 font-semibold text-white transition hover:bg-blue-800"
             >
               Search Jobs
@@ -335,9 +379,7 @@ function JobsPage() {
         </div>
       </section>
 
-      {/* Results and filters */}
       <section className="mx-auto grid max-w-7xl gap-8 px-6 py-10 lg:grid-cols-[260px_1fr]">
-        {/* Filters */}
         <aside className="h-fit rounded-2xl border border-slate-200 bg-white p-6">
           <div className="flex items-center justify-between">
             <h2 className="flex items-center gap-2 font-bold text-slate-900">
@@ -347,14 +389,18 @@ function JobsPage() {
 
             <button
               type="button"
-              onClick={clearFilters}
+              onClick={() => {
+                setSelectedTypes([])
+                setSelectedCategories([])
+                setSearch('')
+                setLocation('')
+              }}
               className="text-xs font-semibold text-blue-700 hover:underline"
             >
               Clear all
             </button>
           </div>
 
-          {/* Employment type */}
           <div className="mt-7 border-t border-slate-100 pt-6">
             <h3 className="font-semibold text-slate-800">
               Employment type
@@ -378,45 +424,12 @@ function JobsPage() {
                     }
                     className="h-4 w-4 accent-blue-700"
                   />
-
                   {type.label}
                 </label>
               ))}
             </div>
           </div>
 
-          {/* Workplace */}
-          <div className="mt-7 border-t border-slate-100 pt-6">
-            <h3 className="font-semibold text-slate-800">
-              Workplace
-            </h3>
-
-            <div className="mt-4 space-y-3">
-              {workplaceTypes.map((type) => (
-                <label
-                  key={type.value}
-                  className="flex cursor-pointer items-center gap-3 text-sm text-slate-600"
-                >
-                  <input
-                    type="checkbox"
-                    checked={selectedWorkplaces.includes(type.value)}
-                    onChange={() =>
-                      toggleSelection(
-                        type.value,
-                        selectedWorkplaces,
-                        setSelectedWorkplaces
-                      )
-                    }
-                    className="h-4 w-4 accent-blue-700"
-                  />
-
-                  {type.label}
-                </label>
-              ))}
-            </div>
-          </div>
-
-          {/* Categories */}
           <div className="mt-7 border-t border-slate-100 pt-6">
             <h3 className="font-semibold text-slate-800">
               Categories
@@ -430,17 +443,16 @@ function JobsPage() {
                 >
                   <input
                     type="checkbox"
-                    checked={selectedCategories.includes(category.id)}
+                    checked={selectedCategories.includes(category.name)}
                     onChange={() =>
                       toggleSelection(
-                        category.id,
+                        category.name,
                         selectedCategories,
                         setSelectedCategories
                       )
                     }
                     className="h-4 w-4 accent-blue-700"
                   />
-
                   {category.name}
                 </label>
               ))}
@@ -448,7 +460,6 @@ function JobsPage() {
           </div>
         </aside>
 
-        {/* Job listings */}
         <div>
           <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
             <div>
@@ -457,31 +468,40 @@ function JobsPage() {
               </h2>
 
               <p className="mt-1 text-sm text-slate-500">
-                Showing {filteredJobs.length} opportunities
+                {loading
+                  ? 'Loading opportunities...'
+                  : `Showing ${filteredJobs.length} opportunities`}
               </p>
             </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                setSortBy((previous) =>
+                  previous === 'recent' ? 'oldest' : 'recent'
+                )
+              }
+              className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-600"
+            >
+              {sortBy === 'recent' ? 'Most recent' : 'Oldest'}
+              <ChevronDown size={16} />
+            </button>
           </div>
 
           {error && (
-            <div className="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
               {error}
             </div>
           )}
 
           {loading ? (
-            <div className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center">
-              <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-blue-100 border-t-blue-700" />
-
-              <p className="mt-4 text-sm text-slate-500">
-                Loading available jobs...
-              </p>
+            <div className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center text-sm text-slate-500">
+              Loading jobs...
             </div>
-          ) : filteredJobs.length > 0 ? (
+          ) : (
             <div className="space-y-4">
-              {filteredJobs.map((job) => {
-                const isSaved = Boolean(savedJobs[job.id])
-
-                return (
+              {filteredJobs.length > 0 ? (
+                filteredJobs.map((job) => (
                   <article
                     key={job.id}
                     className="rounded-2xl border border-slate-200 bg-white p-6 transition hover:border-blue-200 hover:shadow-md"
@@ -493,109 +513,123 @@ function JobsPage() {
                         </div>
 
                         <div className="min-w-0">
-                          <Link
-                            to={`/jobs/${job.id}`}
-                            className="text-lg font-bold text-slate-900 hover:text-blue-700"
-                          >
-                            {job.title}
-                          </Link>
+                          {job.isSample ? (
+                            <h3 className="text-lg font-bold text-slate-900">
+                              {job.title}
+                            </h3>
+                          ) : (
+                            <Link
+                              to={`/jobs/${job.id}`}
+                              className="text-lg font-bold text-slate-900 hover:text-blue-700"
+                            >
+                              {job.title}
+                            </Link>
+                          )}
 
                           <p className="mt-1 text-sm text-slate-500">
-                            {job.company_name || 'Company'}
+                            {job.company_name}
                           </p>
                         </div>
                       </div>
 
                       <button
                         type="button"
+                        aria-label={`Save ${job.title}`}
+                        disabled={job.isSample || savingJobId === job.id}
                         onClick={() => handleSaveJob(job)}
-                        disabled={savingJob === job.id}
-                        aria-label={
-                          isSaved
-                            ? `Remove ${job.title} from saved jobs`
-                            : `Save ${job.title}`
+                        className={`rounded-lg border border-slate-200 p-2 transition ${
+                          job.isSample
+                            ? 'cursor-not-allowed text-slate-300'
+                            : savedJobs[job.id]
+                              ? 'border-blue-200 text-blue-700'
+                              : 'text-slate-400 hover:border-blue-200 hover:text-blue-700'
+                        }`}
+                        title={
+                          job.isSample
+                            ? 'Sample listings cannot be saved'
+                            : savedJobs[job.id]
+                              ? 'Remove saved job'
+                              : 'Save job'
                         }
-                        title={isSaved ? 'Remove saved job' : 'Save job'}
-                        className={`rounded-lg border p-2 transition ${
-                          isSaved
-                            ? 'border-blue-200 bg-blue-50 text-blue-700'
-                            : 'border-slate-200 text-slate-400 hover:border-blue-200 hover:text-blue-700'
-                        } disabled:cursor-not-allowed disabled:opacity-50`}
                       >
                         <Bookmark
                           size={19}
-                          fill={isSaved ? 'currentColor' : 'none'}
+                          fill={savedJobs[job.id] ? 'currentColor' : 'none'}
                         />
                       </button>
                     </div>
 
                     <div className="mt-5 flex flex-wrap gap-2">
-                      <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
-                        {formatLabel(job.employment_type)}
-                      </span>
-
-                      <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
-                        {formatLabel(job.location_type)}
-                      </span>
-
-                      {job.experience_level && (
-                        <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
-                          {formatLabel(job.experience_level)}
+                      {job.featured && (
+                        <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700">
+                          Featured
                         </span>
                       )}
+
+                      {job.isSample && (
+                        <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-700">
+                          Sample listing
+                        </span>
+                      )}
+
+                      <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
+                        {formatEmploymentType(job.employment_type)}
+                      </span>
+
+                      <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
+                        {formatWorkplace(job.location_type)}
+                      </span>
                     </div>
 
                     <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-slate-100 pt-5 text-sm text-slate-500">
                       <span className="flex items-center gap-2">
                         <MapPin size={16} />
-                        {getLocation(job)}
+                        {job.location}
                       </span>
 
                       <span className="flex items-center gap-2">
                         <BriefcaseBusiness size={16} />
-                        {formatSalary(job)}
+                        {job.salary}
                       </span>
 
                       <span className="flex items-center gap-2">
                         <Clock size={16} />
-                        {formatDate(job.published_at || job.created_at)}
+                        {job.posted}
                       </span>
                     </div>
 
                     <div className="mt-5 flex justify-end">
-                      <Link
-                        to={`/jobs/${job.id}`}
-                        className="rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800"
-                      >
-                        View Details
-                      </Link>
+                      {job.isSample ? (
+                        <span className="rounded-lg bg-slate-100 px-5 py-2.5 text-sm font-semibold text-slate-500">
+                          Sample opportunity
+                        </span>
+                      ) : (
+                        <Link
+                          to={`/jobs/${job.id}`}
+                          className="rounded-lg bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800"
+                        >
+                          View Details
+                        </Link>
+                      )}
                     </div>
                   </article>
-                )
-              })}
-            </div>
-          ) : (
-            <div className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center">
-              <BriefcaseBusiness
-                size={38}
-                className="mx-auto text-slate-300"
-              />
+                ))
+              ) : (
+                <div className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center">
+                  <BriefcaseBusiness
+                    size={38}
+                    className="mx-auto text-slate-300"
+                  />
 
-              <h3 className="mt-4 font-bold text-slate-900">
-                No jobs found
-              </h3>
+                  <h3 className="mt-4 font-bold text-slate-900">
+                    No jobs found
+                  </h3>
 
-              <p className="mt-2 text-sm text-slate-500">
-                Try changing your search or filters.
-              </p>
-
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="mt-5 text-sm font-semibold text-blue-700 hover:underline"
-              >
-                Clear filters
-              </button>
+                  <p className="mt-2 text-sm text-slate-500">
+                    Try changing your search or filters.
+                  </p>
+                </div>
+              )}
             </div>
           )}
         </div>

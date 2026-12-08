@@ -6,9 +6,6 @@ const baseURL =
 
 const api = axios.create({
   baseURL,
-  headers: {
-    'Content-Type': 'application/json',
-  },
 })
 
 // Attach the current access token to every request.
@@ -18,6 +15,12 @@ api.interceptors.request.use(
 
     if (accessToken) {
       config.headers.Authorization = `Bearer ${accessToken}`
+    }
+
+    // Let Axios automatically set the correct multipart boundary
+    // when uploading FormData.
+    if (config.data instanceof FormData) {
+      delete config.headers['Content-Type']
     }
 
     return config
