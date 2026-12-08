@@ -12,9 +12,16 @@ import {
   ArrowLeft,
   Camera,
   Save,
+  Code,
+  Languages,
 } from 'lucide-react'
 
 import profileService from '../../services/profileService'
+
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000/api'
+
+const API_ORIGIN = new URL(API_BASE_URL, window.location.origin).origin
 
 const initialProfile = {
   first_name: '',
@@ -28,6 +35,23 @@ const initialProfile = {
   linkedin_url: '',
   portfolio_url: '',
   profile_picture: null,
+}
+
+function getProfilePictureUrl(picture) {
+  if (!picture) return ''
+
+  const pictureUrl =
+    typeof picture === 'object' ? picture.url : picture
+
+  if (!pictureUrl || typeof pictureUrl !== 'string') {
+    return ''
+  }
+
+  try {
+    return new URL(pictureUrl, API_ORIGIN).href
+  } catch {
+    return ''
+  }
 }
 
 function getErrorMessage(error) {
@@ -51,10 +75,15 @@ function ProfilePage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [imageFailed, setImageFailed] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
   const fileInputRef = useRef(null)
+
+  const profilePictureUrl = getProfilePictureUrl(
+    profile.profile_picture
+  )
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -78,6 +107,10 @@ function ProfilePage() {
 
     loadProfile()
   }, [])
+
+  useEffect(() => {
+    setImageFailed(false)
+  }, [profilePictureUrl])
 
   const handleChange = (event) => {
     const { name, value } = event.target
@@ -110,7 +143,8 @@ function ProfilePage() {
         portfolio_url: profile.portfolio_url,
       }
 
-      const updatedProfile = await profileService.updateProfile(profileData)
+      const updatedProfile =
+        await profileService.updateProfile(profileData)
 
       setProfile((previous) => ({
         ...previous,
@@ -130,7 +164,11 @@ function ProfilePage() {
 
     if (!image) return
 
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
+    const allowedTypes = [
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+    ]
 
     if (!allowedTypes.includes(image.type)) {
       setError('Please select a JPG, PNG, or WEBP image.')
@@ -149,12 +187,15 @@ function ProfilePage() {
       setError('')
       setSuccess('')
 
-      const updatedProfile = await profileService.uploadProfilePicture(image)
+      const updatedProfile =
+        await profileService.uploadProfilePicture(image)
 
       setProfile((previous) => ({
         ...previous,
         ...updatedProfile,
       }))
+
+      setImageFailed(false)
 
       setSuccess('Your profile photo has been updated successfully.')
     } catch (err) {
@@ -170,6 +211,7 @@ function ProfilePage() {
       <div className="flex min-h-screen items-center justify-center bg-slate-50">
         <div className="text-center">
           <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-blue-100 border-t-blue-700" />
+
           <p className="mt-4 text-sm text-slate-500">
             Loading your profile...
           </p>
@@ -238,11 +280,13 @@ function ProfilePage() {
 
             <div className="mt-5 flex flex-col gap-5 sm:flex-row sm:items-center">
               <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-100 text-slate-400">
-                {profile.profile_picture ? (
+                {profilePictureUrl && !imageFailed ? (
                   <img
-                    src={profile.profile_picture}
+                    key={profilePictureUrl}
+                    src={profilePictureUrl}
                     alt="Profile"
                     className="h-full w-full object-cover"
+                    onError={() => setImageFailed(true)}
                   />
                 ) : (
                   <User size={42} />
@@ -514,7 +558,7 @@ function ProfilePage() {
             </div>
           </section>
 
-          {/* Education shortcut */}
+          {/* Education management */}
           <section className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 sm:flex-row sm:items-center">
             <div className="flex items-center gap-3">
               <div className="rounded-xl bg-amber-50 p-2.5 text-amber-700">
@@ -527,7 +571,7 @@ function ProfilePage() {
                 </h2>
 
                 <p className="mt-1 text-sm text-slate-500">
-                  Add your educational background and qualifications.
+                  Add and manage your educational background and qualifications.
                 </p>
               </div>
             </div>
@@ -537,6 +581,84 @@ function ProfilePage() {
               className="rounded-lg border border-slate-200 px-4 py-2.5 text-center text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
             >
               Manage Education
+            </Link>
+          </section>
+
+          {/* Work experience management */}
+          <section className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-3">
+              <div className="rounded-xl bg-purple-50 p-2.5 text-purple-700">
+                <BriefcaseBusiness size={22} />
+              </div>
+
+              <div>
+                <h2 className="font-bold text-slate-900">
+                  Work Experience
+                </h2>
+
+                <p className="mt-1 text-sm text-slate-500">
+                  Add and manage your previous and current employment.
+                </p>
+              </div>
+            </div>
+
+            <Link
+              to="/job-seeker/experience"
+              className="rounded-lg border border-slate-200 px-4 py-2.5 text-center text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+            >
+              Manage Experience
+            </Link>
+          </section>
+
+          {/* Skills management */}
+          <section className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-3">
+              <div className="rounded-xl bg-blue-50 p-2.5 text-blue-700">
+                <Code size={22} />
+              </div>
+
+              <div>
+                <h2 className="font-bold text-slate-900">
+                  Skills
+                </h2>
+
+                <p className="mt-1 text-sm text-slate-500">
+                  Add your technical and professional skills and proficiency levels.
+                </p>
+              </div>
+            </div>
+
+            <Link
+              to="/job-seeker/skills"
+              className="rounded-lg border border-slate-200 px-4 py-2.5 text-center text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+            >
+              Manage Skills
+            </Link>
+          </section>
+
+          {/* Languages management */}
+          <section className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-3">
+              <div className="rounded-xl bg-green-50 p-2.5 text-green-700">
+                <Languages size={22} />
+              </div>
+
+              <div>
+                <h2 className="font-bold text-slate-900">
+                  Languages
+                </h2>
+
+                <p className="mt-1 text-sm text-slate-500">
+                  Add the languages you speak and your proficiency levels.
+                </p>
+              </div>
+            </div>
+
+            <Link
+              to="/job-seeker/languages"
+              className="rounded-lg border border-slate-200 px-4 py-2.5 text-center text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+            >
+              Manage Languages
             </Link>
           </section>
 

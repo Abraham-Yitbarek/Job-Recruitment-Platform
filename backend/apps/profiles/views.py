@@ -5,6 +5,8 @@ from .models import (
     Education,
     Experience,
     JobSeekerProfile,
+    Language,
+    Skill,
     UserLanguage,
     UserSkill,
 )
@@ -12,6 +14,8 @@ from .serializers import (
     EducationSerializer,
     ExperienceSerializer,
     JobSeekerProfileSerializer,
+    LanguageSerializer,
+    SkillSerializer,
     UserLanguageSerializer,
     UserSkillSerializer,
 )
@@ -27,6 +31,10 @@ class JobSeekerProfileView(generics.RetrieveUpdateAPIView):
         )
         return profile
 
+
+# --------------------------------------------------
+# EDUCATION
+# --------------------------------------------------
 
 class EducationListCreateView(generics.ListCreateAPIView):
     serializer_class = EducationSerializer
@@ -47,6 +55,10 @@ class EducationDetailView(generics.RetrieveUpdateDestroyAPIView):
         return Education.objects.filter(user=self.request.user)
 
 
+# --------------------------------------------------
+# EXPERIENCE
+# --------------------------------------------------
+
 class ExperienceListCreateView(generics.ListCreateAPIView):
     serializer_class = ExperienceSerializer
     permission_classes = [permissions.IsAuthenticated]
@@ -65,6 +77,22 @@ class ExperienceDetailView(generics.RetrieveUpdateDestroyAPIView):
     def get_queryset(self):
         return Experience.objects.filter(user=self.request.user)
 
+
+# --------------------------------------------------
+# SKILL CATALOGUE
+# --------------------------------------------------
+
+class SkillCatalogListView(generics.ListAPIView):
+    serializer_class = SkillSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return Skill.objects.filter(is_active=True).order_by("name")
+
+
+# --------------------------------------------------
+# USER SKILLS
+# --------------------------------------------------
 
 class UserSkillListCreateView(generics.ListCreateAPIView):
     serializer_class = UserSkillSerializer
@@ -87,6 +115,22 @@ class UserSkillDetailView(generics.RetrieveUpdateDestroyAPIView):
         return UserSkill.objects.filter(user=self.request.user)
 
 
+# --------------------------------------------------
+# LANGUAGE CATALOGUE
+# --------------------------------------------------
+
+class LanguageCatalogListView(generics.ListAPIView):
+    serializer_class = LanguageSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return Language.objects.all().order_by("name")
+
+
+# --------------------------------------------------
+# USER LANGUAGES
+# --------------------------------------------------
+
 class UserLanguageListCreateView(generics.ListCreateAPIView):
     serializer_class = UserLanguageSerializer
     permission_classes = [permissions.IsAuthenticated]
@@ -98,6 +142,11 @@ class UserLanguageListCreateView(generics.ListCreateAPIView):
 
     def perform_create(self, serializer):
         serializer.save(user=self.request.user)
+
+    def get_queryset(self):
+        return UserLanguage.objects.filter(
+            user=self.request.user
+        ).select_related("language")
 
 
 class UserLanguageDetailView(generics.RetrieveUpdateDestroyAPIView):

@@ -2,33 +2,33 @@
 import api from './api'
 
 const profileService = {
-  // Get the logged-in user's profile.
+  // --------------------------------------------------
+  // JOB SEEKER PROFILE
+  // --------------------------------------------------
+
   getProfile: async () => {
     const response = await api.get('/profiles/me/')
     return response.data
   },
 
-  // Update the logged-in user's profile.
   updateProfile: async (profileData) => {
     const response = await api.patch('/profiles/me/', profileData)
     return response.data
   },
 
-  // Upload or update the profile picture.
   uploadProfilePicture: async (image) => {
     const formData = new FormData()
     formData.append('profile_picture', image)
 
-    const response = await api.patch('/profiles/me/', formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-    })
+    const response = await api.patch('/profiles/me/', formData)
 
     return response.data
   },
 
-  // Education
+  // --------------------------------------------------
+  // EDUCATION
+  // --------------------------------------------------
+
   getEducation: async () => {
     const response = await api.get('/profiles/education/')
     return response.data
@@ -52,7 +52,10 @@ const profileService = {
     return response.data
   },
 
-  // Work experience
+  // --------------------------------------------------
+  // WORK EXPERIENCE
+  // --------------------------------------------------
+
   getExperience: async () => {
     const response = await api.get('/profiles/experience/')
     return response.data
@@ -76,7 +79,18 @@ const profileService = {
     return response.data
   },
 
-  // Skills
+  // --------------------------------------------------
+  // SKILL CATALOGUE
+  // --------------------------------------------------
+
+  getSkillCatalog: async () => {
+    const response = await api.get('/profiles/skill-catalog/')
+    return response.data
+  },
+
+  // USER SKILLS
+  // --------------------------------------------------
+
   getSkills: async () => {
     const response = await api.get('/profiles/skills/')
     return response.data
@@ -88,7 +102,10 @@ const profileService = {
   },
 
   updateSkill: async (id, skillData) => {
-    const response = await api.patch(`/profiles/skills/${id}/`, skillData)
+    const response = await api.patch(
+      `/profiles/skills/${id}/`,
+      skillData,
+    )
     return response.data
   },
 
@@ -97,7 +114,18 @@ const profileService = {
     return response.data
   },
 
-  // Languages
+  // --------------------------------------------------
+  // LANGUAGE CATALOGUE
+  // --------------------------------------------------
+
+  getLanguageCatalog: async () => {
+    const response = await api.get('/profiles/language-catalog/')
+    return response.data
+  },
+
+  // USER LANGUAGES
+  // --------------------------------------------------
+
   getLanguages: async () => {
     const response = await api.get('/profiles/languages/')
     return response.data

@@ -7,6 +7,8 @@ from .views import (
     ExperienceDetailView,
     ExperienceListCreateView,
     JobSeekerProfileView,
+    LanguageCatalogListView,
+    SkillCatalogListView,
     UserLanguageDetailView,
     UserLanguageListCreateView,
     UserSkillDetailView,
@@ -46,7 +48,14 @@ urlpatterns = [
         name="experience-detail",
     ),
 
-    # Skills
+    # Skill catalogue
+    path(
+        "skill-catalog/",
+        SkillCatalogListView.as_view(),
+        name="skill-catalog",
+    ),
+
+    # User skills
     path(
         "skills/",
         UserSkillListCreateView.as_view(),
@@ -58,7 +67,14 @@ urlpatterns = [
         name="user-skill-detail",
     ),
 
-    # Languages
+    # Language catalogue
+    path(
+        "language-catalog/",
+        LanguageCatalogListView.as_view(),
+        name="language-catalog",
+    ),
+
+    # User languages
     path(
         "languages/",
         UserLanguageListCreateView.as_view(),
