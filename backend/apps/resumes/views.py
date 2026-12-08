@@ -24,19 +24,7 @@ class ResumeListCreateView(generics.ListCreateAPIView):
             user=self.request.user,
         )
 
-    @transaction.atomic
     def perform_create(self, serializer):
-        is_default = serializer.validated_data.get(
-            "is_default",
-            False,
-        )
-
-        if is_default:
-            Resume.objects.filter(
-                user=self.request.user,
-                is_default=True,
-            ).update(is_default=False)
-
         serializer.save(user=self.request.user)
 
 
@@ -56,20 +44,41 @@ class ResumeDetailView(generics.RetrieveUpdateDestroyAPIView):
 
     @transaction.atomic
     def perform_update(self, serializer):
-        is_default = serializer.validated_data.get(
-            "is_default",
-            serializer.instance.is_default,
+        instance = serializer.instance
+
+        old_file_name = (
+            instance.file.name if instance.file else None
+        )
+        old_file_storage = instance.file.storage if instance.file else None
+
+        updated_resume = serializer.save()
+
+        new_file_name = (
+            updated_resume.file.name if updated_resume.file else None
         )
 
-        if is_default:
-            Resume.objects.filter(
-                user=self.request.user,
-                is_default=True,
-            ).exclude(
-                pk=serializer.instance.pk,
-            ).update(is_default=False)
+        # Delete the previous file only after the database update succeeds.
+        if (
+            old_file_name
+            and old_file_name != new_file_name
+            and old_file_storage
+        ):
+            transaction.on_commit(
+                lambda: old_file_storage.delete(old_file_name)
+            )
 
-        serializer.save()
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        file_name = instance.file.name if instance.file else None
+        file_storage = instance.file.storage if instance.file else None
+
+        instance.delete()
+
+        # Delete the physical file after the database deletion succeeds.
+        if file_name and file_storage:
+            transaction.on_commit(
+                lambda: file_storage.delete(file_name)
+            )
 
 
 class ResumeDownloadView(generics.GenericAPIView):
@@ -95,14 +104,16 @@ class ResumeDownloadView(generics.GenericAPIView):
 
         content_types = {
             Resume.FileType.PDF: "application/pdf",
-            Resume.FileType.DOCX:
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            Resume.FileType.DOCX: (
+                "application/vnd.openxmlformats-officedocument."
+                "wordprocessingml.document"
+            ),
         }
 
         return FileResponse(
             resume.file.open("rb"),
             as_attachment=True,
-            filename=resume.original_filename,
+            filename=resume.original_filename or resume.file.name,
             content_type=content_types.get(
                 resume.file_type,
                 "application/octet-stream",

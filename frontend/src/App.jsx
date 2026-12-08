@@ -21,6 +21,7 @@ import EducationPage from './pages/job-seeker/EducationPage'
 import ExperiencePage from './pages/job-seeker/ExperiencePage'
 import SkillsPage from './pages/job-seeker/SkillsPage'
 import LanguagesPage from './pages/job-seeker/LanguagesPage'
+import ResumesPage from './pages/job-seeker/ResumesPage'
 
 // Employer pages
 import EmployerDashboard from './pages/employer/DashboardPage'
@@ -96,6 +97,10 @@ function App() {
           <Route
             path="/job-seeker/languages"
             element={<LanguagesPage />}
+          />
+          <Route
+            path="/job-seeker/resumes"
+            element={<ResumesPage />}
           />
         </Route>
 

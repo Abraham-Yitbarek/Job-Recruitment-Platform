@@ -14,6 +14,7 @@ import {
   Save,
   Code,
   Languages,
+  FileText,
 } from 'lucide-react'
 
 import profileService from '../../services/profileService'
@@ -551,7 +552,7 @@ function ProfilePage() {
                     value={profile.portfolio_url}
                     onChange={handleChange}
                     placeholder="https://yourportfolio.com"
-                    className="w-full rounded-xl border border-slate-200 py-3 pl-11 pr-4 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                    className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
                   />
                 </div>
               </div>
@@ -566,7 +567,7 @@ function ProfilePage() {
               </div>
 
               <div>
-                <h2 className="font-bold text-slate-900">
+                <h2 className="text-base font-semibold text-slate-900">
                   Education and Qualifications
                 </h2>
 
@@ -592,7 +593,7 @@ function ProfilePage() {
               </div>
 
               <div>
-                <h2 className="font-bold text-slate-900">
+                <h2 className="text-base font-semibold text-slate-900">
                   Work Experience
                 </h2>
 
@@ -618,7 +619,7 @@ function ProfilePage() {
               </div>
 
               <div>
-                <h2 className="font-bold text-slate-900">
+                <h2 className="text-base font-semibold text-slate-900">
                   Skills
                 </h2>
 
@@ -644,7 +645,7 @@ function ProfilePage() {
               </div>
 
               <div>
-                <h2 className="font-bold text-slate-900">
+                <h2 className="text-base font-semibold text-slate-900">
                   Languages
                 </h2>
 
@@ -659,6 +660,32 @@ function ProfilePage() {
               className="rounded-lg border border-slate-200 px-4 py-2.5 text-center text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
             >
               Manage Languages
+            </Link>
+          </section>
+
+          {/* Resume management */}
+          <section className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-3">
+              <div className="rounded-xl bg-indigo-50 p-2.5 text-indigo-700">
+                <FileText size={22} />
+              </div>
+
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">
+                  Resumes and CVs
+                </h2>
+
+                <p className="mt-1 text-sm text-slate-500">
+                  Upload, update, download, and manage your resumes. Choose your default CV for job applications.
+                </p>
+              </div>
+            </div>
+
+            <Link
+              to="/job-seeker/resumes"
+              className="rounded-lg border border-slate-200 px-4 py-2.5 text-center text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+            >
+              Manage Resumes
             </Link>
           </section>
 

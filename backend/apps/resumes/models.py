@@ -3,7 +3,7 @@ import os
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q
 
 from apps.common.models import BaseModel
@@ -17,7 +17,6 @@ def resume_upload_path(instance, filename):
 
 def validate_resume_file(value):
     """Allow only PDF and DOCX resume files."""
-
     extension = os.path.splitext(value.name)[1].lower()
 
     if extension not in [".pdf", ".docx"]:
@@ -59,6 +58,7 @@ class Resume(BaseModel):
 
     class Meta:
         ordering = ["-is_default", "-created_at"]
+
         constraints = [
             models.UniqueConstraint(
                 fields=["user"],
@@ -66,6 +66,7 @@ class Resume(BaseModel):
                 name="unique_default_resume_per_user",
             ),
         ]
+
         indexes = [
             models.Index(
                 fields=["user", "is_default"],
@@ -89,15 +90,10 @@ class Resume(BaseModel):
                 })
 
     def save(self, *args, **kwargs):
-        if self.file:
-            self.original_filename = os.path.basename(
-                self.file.name
-            )
-            self.file_size = self.file.size
-
-            extension = os.path.splitext(
-                self.file.name
-            )[1].lower()
+        # Update metadata only when a new file is uploaded.
+        if self.file and not self.file._committed:
+            original_name = os.path.basename(self.file.name)
+            extension = os.path.splitext(original_name)[1].lower()
 
             if extension == ".pdf":
                 self.file_type = self.FileType.PDF
@@ -108,7 +104,25 @@ class Resume(BaseModel):
                     "Only PDF and DOCX files are allowed."
                 )
 
-        super().save(*args, **kwargs)
+            self.original_filename = original_name
+            self.file_size = self.file.size
+
+        with transaction.atomic():
+            if self.is_default:
+                type(self.user)._default_manager.select_for_update().get(
+                    pk=self.user_id
+                )
+
+                Resume.objects.filter(
+                    user_id=self.user_id,
+                    is_default=True,
+                ).exclude(
+                    pk=self.pk,
+                ).update(
+                    is_default=False
+                )
+
+            super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.title} - {self.user.email}"
