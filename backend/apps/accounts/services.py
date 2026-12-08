@@ -5,8 +5,10 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core import signing
+from django.core.signing import BadSignature, SignatureExpired
 from django.core.mail import send_mail
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from google.auth.transport import requests as google_requests
@@ -18,6 +20,9 @@ from .models import EmailVerificationToken, PasswordResetToken
 
 
 User = get_user_model()
+
+GOOGLE_ONBOARDING_SALT = "hirehub.google.onboarding"
+GOOGLE_ONBOARDING_MAX_AGE = 600
 
 
 # --------------------------------------------------
@@ -209,63 +214,207 @@ def verify_google_id_token(google_token):
     }
 
 
-@transaction.atomic
-def get_or_create_google_user(google_identity):
-    """Find or safely create a HireHub account for a Google identity."""
+def create_google_onboarding_token(google_identity):
+    """Create a signed, short-lived token for new Google users."""
+
+    return signing.dumps(
+        google_identity,
+        salt=GOOGLE_ONBOARDING_SALT,
+        compress=True,
+    )
+
+
+def get_google_user_or_onboarding(google_identity):
+    """
+    Return an existing user or an onboarding token for a new user.
+
+    Existing accounts are linked only when their HireHub email
+    address has already been verified.
+    """
 
     google_id = google_identity["google_id"]
     email = google_identity["email"]
 
-    user = User.objects.select_for_update().filter(
-        google_id=google_id
-    ).first()
+    with transaction.atomic():
+        user = User.objects.select_for_update().filter(
+            google_id=google_id
+        ).first()
 
-    if user:
-        if not user.is_active:
-            raise AuthenticationFailed(
-                "This HireHub account is inactive."
-            )
+        if user:
+            if not user.is_active:
+                raise AuthenticationFailed(
+                    "This HireHub account is inactive."
+                )
 
-        return user
+            return user, None
 
-    user = User.objects.select_for_update().filter(
-        email__iexact=email
-    ).first()
+        user = User.objects.select_for_update().filter(
+            email__iexact=email
+        ).first()
 
-    if user:
-        if not user.is_active:
-            raise AuthenticationFailed(
-                "This HireHub account is inactive."
-            )
+        if user:
+            if not user.is_active:
+                raise AuthenticationFailed(
+                    "This HireHub account is inactive."
+                )
 
-        if not user.is_email_verified:
-            raise AuthenticationFailed(
-                "Please verify your existing HireHub email account "
-                "before signing in with Google."
-            )
+            if not user.is_email_verified:
+                raise AuthenticationFailed(
+                    "Please verify your existing HireHub email account "
+                    "before signing in with Google."
+                )
 
-        if user.google_id and user.google_id != google_id:
-            raise AuthenticationFailed(
-                "This email address is already linked to another "
-                "Google account."
-            )
+            if user.google_id and user.google_id != google_id:
+                raise AuthenticationFailed(
+                    "This email address is already linked to another "
+                    "Google account."
+                )
 
-        user.google_id = google_id
-        user.save(update_fields=["google_id"])
+            if not user.google_id:
+                user.google_id = google_id
+                user.save(update_fields=["google_id"])
 
-        return user
+            return user, None
 
-    user = User(
-        email=email,
-        google_id=google_id,
-        first_name=google_identity["first_name"],
-        last_name=google_identity["last_name"],
-        user_type=User.UserType.JOB_SEEKER,
-        is_email_verified=True,
-        is_active=True,
+    onboarding_token = create_google_onboarding_token(
+        google_identity
     )
 
-    user.set_unusable_password()
-    user.save()
+    return None, onboarding_token
 
-    return user
+
+def complete_google_onboarding(onboarding_token, user_type):
+    """
+    Create a new Google account after the user selects an account type.
+
+    The signed onboarding token expires after 10 minutes.
+    Existing account roles are never overwritten.
+    """
+
+    allowed_types = [
+        User.UserType.JOB_SEEKER,
+        User.UserType.EMPLOYER,
+    ]
+
+    if user_type not in allowed_types:
+        raise AuthenticationFailed(
+            "Please select either Job Seeker or Employer."
+        )
+
+    try:
+        google_identity = signing.loads(
+            onboarding_token,
+            salt=GOOGLE_ONBOARDING_SALT,
+            max_age=GOOGLE_ONBOARDING_MAX_AGE,
+        )
+
+    except SignatureExpired:
+        raise AuthenticationFailed(
+            "Your Google onboarding session has expired. "
+            "Please sign in with Google again."
+        )
+
+    except BadSignature:
+        raise AuthenticationFailed(
+            "Invalid Google onboarding session. "
+            "Please sign in with Google again."
+        )
+
+    google_id = google_identity.get("google_id")
+    email = google_identity.get("email", "").strip().lower()
+
+    if not google_id or not email:
+        raise AuthenticationFailed(
+            "Invalid Google onboarding information."
+        )
+
+    try:
+        with transaction.atomic():
+            existing_user = User.objects.select_for_update().filter(
+                google_id=google_id
+            ).first()
+
+            if existing_user:
+                if not existing_user.is_active:
+                    raise AuthenticationFailed(
+                        "This HireHub account is inactive."
+                    )
+
+                return existing_user
+
+            existing_user = User.objects.select_for_update().filter(
+                email__iexact=email
+            ).first()
+
+            if existing_user:
+                if not existing_user.is_active:
+                    raise AuthenticationFailed(
+                        "This HireHub account is inactive."
+                    )
+
+                if not existing_user.is_email_verified:
+                    raise AuthenticationFailed(
+                        "Please verify your existing HireHub email account "
+                        "before signing in with Google."
+                    )
+
+                if (
+                    existing_user.google_id
+                    and existing_user.google_id != google_id
+                ):
+                    raise AuthenticationFailed(
+                        "This email address is already linked to another "
+                        "Google account."
+                    )
+
+                if not existing_user.google_id:
+                    existing_user.google_id = google_id
+                    existing_user.save(update_fields=["google_id"])
+
+                return existing_user
+
+            user = User(
+                email=email,
+                google_id=google_id,
+                first_name=google_identity.get("first_name", ""),
+                last_name=google_identity.get("last_name", ""),
+                user_type=user_type,
+                is_email_verified=True,
+                is_active=True,
+            )
+
+            user.set_unusable_password()
+            user.save()
+
+            return user
+
+    except IntegrityError:
+        # Handle simultaneous account creation safely.
+        existing_user = User.objects.filter(
+            google_id=google_id
+        ).first()
+
+        if existing_user:
+            if not existing_user.is_active:
+                raise AuthenticationFailed(
+                    "This HireHub account is inactive."
+                )
+
+            return existing_user
+
+        existing_user = User.objects.filter(
+            email__iexact=email
+        ).first()
+
+        if existing_user and existing_user.google_id == google_id:
+            if not existing_user.is_active:
+                raise AuthenticationFailed(
+                    "This HireHub account is inactive."
+                )
+
+            return existing_user
+
+        raise AuthenticationFailed(
+            "An account with this email address already exists "
+            "or is linked to another Google account."
+        )

@@ -10,6 +10,7 @@ from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
 from rest_framework import generics, permissions, serializers, status
+from rest_framework.exceptions import APIException
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -25,7 +26,8 @@ from .serializers import (
     UserSerializer,
 )
 from .services import (
-    get_or_create_google_user,
+    complete_google_onboarding,
+    get_google_user_or_onboarding,
     send_email_verification,
     send_password_reset_email,
     verify_google_id_token,
@@ -270,7 +272,12 @@ class PasswordResetConfirmView(APIView):
 # --------------------------------------------------
 
 class GoogleLoginView(APIView):
-    """Authenticates a HireHub user using a Google ID token."""
+    """
+    Authenticates existing HireHub users with Google.
+
+    New users receive an onboarding token and must select
+    their account type before an account is created.
+    """
 
     permission_classes = [permissions.AllowAny]
     throttle_classes = [AuthenticationRateThrottle]
@@ -287,27 +294,95 @@ class GoogleLoginView(APIView):
         try:
             google_identity = verify_google_id_token(google_token)
 
-            user = get_or_create_google_user(google_identity)
+            user, onboarding_token = get_google_user_or_onboarding(
+                google_identity
+            )
+
+            if onboarding_token:
+                return Response({
+                    "message": "Please choose your HireHub account type.",
+                    "requires_onboarding": True,
+                    "onboarding_token": onboarding_token,
+                    "email": google_identity["email"],
+                    "first_name": google_identity["first_name"],
+                    "last_name": google_identity["last_name"],
+                }, status=status.HTTP_200_OK)
 
             refresh = RefreshToken.for_user(user)
 
             return Response({
                 "message": "Google authentication successful.",
+                "requires_onboarding": False,
                 "user": UserSerializer(user).data,
                 "access": str(refresh.access_token),
                 "refresh": str(refresh),
             }, status=status.HTTP_200_OK)
 
-        except Exception as error:
-            from rest_framework.exceptions import APIException
+        except APIException:
+            raise
 
-            if isinstance(error, APIException):
-                raise
-
+        except Exception:
             logger.exception("Google authentication failed.")
 
             return Response(
                 {"error": "Google authentication could not be completed."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+
+# --------------------------------------------------
+# GOOGLE ONBOARDING COMPLETION
+# --------------------------------------------------
+
+class GoogleOnboardingCompleteView(APIView):
+    """
+    Completes registration for a new Google user.
+
+    The user must choose JOB_SEEKER or EMPLOYER.
+    """
+
+    permission_classes = [permissions.AllowAny]
+    throttle_classes = [AuthenticationRateThrottle]
+
+    def post(self, request):
+        onboarding_token = request.data.get("onboarding_token", "")
+        user_type = request.data.get("user_type", "")
+
+        if not isinstance(onboarding_token, str) or not onboarding_token:
+            return Response(
+                {"error": "A Google onboarding token is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not isinstance(user_type, str) or not user_type:
+            return Response(
+                {"error": "Please select an account type."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            user = complete_google_onboarding(
+                onboarding_token=onboarding_token,
+                user_type=user_type,
+            )
+
+            refresh = RefreshToken.for_user(user)
+
+            return Response({
+                "message": "Your HireHub account has been created successfully.",
+                "user": UserSerializer(user).data,
+                "access": str(refresh.access_token),
+                "refresh": str(refresh),
+            }, status=status.HTTP_201_CREATED)
+
+        except APIException:
+            raise
+
+        except Exception:
+            logger.exception("Google onboarding failed.")
+
+            return Response(
+                {"error": "Google account setup could not be completed."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 

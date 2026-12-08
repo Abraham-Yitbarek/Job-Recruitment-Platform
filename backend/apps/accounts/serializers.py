@@ -75,6 +75,8 @@ class UserSerializer(serializers.ModelSerializer):
             "last_name",
             "user_type",
             "is_email_verified",
+            "is_staff",
+            "is_superuser",
             "date_joined",
         )
         read_only_fields = fields

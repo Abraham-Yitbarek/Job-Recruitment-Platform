@@ -4,6 +4,7 @@ from django.urls import path
 from .views import (
     CurrentUserView,
     GoogleLoginView,
+    GoogleOnboardingCompleteView,
     PasswordResetConfirmView,
     PasswordResetRequestView,
     ResendVerificationEmailView,
@@ -35,6 +36,13 @@ urlpatterns = [
         "google/",
         GoogleLoginView.as_view(),
         name="google-login",
+    ),
+
+    # Complete Google registration
+    path(
+        "google/onboarding/",
+        GoogleOnboardingCompleteView.as_view(),
+        name="google-onboarding",
     ),
 
     # Account logout

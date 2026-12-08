@@ -1,120 +1,123 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+
+import { Navigate, Route, Routes } from 'react-router-dom'
+
+// Public pages
+import HomePage from './pages/HomePage'
+import JobsPage from './pages/jobs/JobsPage'
+import JobDetailsPage from './pages/jobs/JobDetailsPage'
+
+// Authentication pages
+import LoginPage from './pages/auth/LoginPage'
+import RegisterPage from './pages/auth/RegisterPage'
+import VerifyEmailPage from './pages/auth/VerifyEmailPage'
+import ForgotPasswordPage from './pages/auth/ForgotPasswordPage'
+import ResetPasswordPage from './pages/auth/ResetPasswordPage'
+import GoogleOnboardingPage from './pages/auth/GoogleOnboardingPage'
+
+// Job seeker pages
+import JobSeekerDashboard from './pages/job-seeker/DashboardPage'
+import JobSeekerProfile from './pages/job-seeker/ProfilePage'
+
+// Employer pages
+import EmployerDashboard from './pages/employer/DashboardPage'
+import CompanyPage from './pages/employer/CompanyPage'
+import EmployerJobsPage from './pages/employer/JobsPage'
+import EmployerApplicationsPage from './pages/employer/ApplicationsPage'
+
+// Admin pages
+import AdminDashboard from './pages/admin/DashboardPage'
+
+// Shared layouts
+import MainLayout from './layouts/MainLayout'
+import AuthLayout from './layouts/AuthLayout'
+
+// Route protection
+import ProtectedRoute from './routes/ProtectedRoute'
+
+// Authentication initialization
+import AuthInitializer from './components/common/AuthInitializer'
 
 function App() {
-  const [count, setCount] = useState(0)
-
   return (
     <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
+      <AuthInitializer />
+
+      <Routes>
+        {/* Public website */}
+        <Route element={<MainLayout />}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/jobs" element={<JobsPage />} />
+          <Route path="/jobs/:id" element={<JobDetailsPage />} />
+        </Route>
+
+        {/* Authentication */}
+        <Route element={<AuthLayout />}>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route
+            path="/google-onboarding"
+            element={<GoogleOnboardingPage />}
+          />
+        </Route>
+
+        {/* Job seeker routes */}
+        <Route
+          element={
+            <ProtectedRoute allowedRoles={['JOB_SEEKER', 'BOTH']} />
+          }
         >
-          Count is {count}
-        </button>
-      </section>
+          <Route
+            path="/job-seeker/dashboard"
+            element={<JobSeekerDashboard />}
+          />
+          <Route
+            path="/job-seeker/profile"
+            element={<JobSeekerProfile />}
+          />
+        </Route>
 
-      <div className="ticks"></div>
+        {/* Employer routes */}
+        <Route
+          element={
+            <ProtectedRoute allowedRoles={['EMPLOYER', 'BOTH']} />
+          }
+        >
+          <Route
+            path="/employer/dashboard"
+            element={<EmployerDashboard />}
+          />
+          <Route
+            path="/employer/company"
+            element={<CompanyPage />}
+          />
+          <Route
+            path="/employer/jobs"
+            element={<EmployerJobsPage />}
+          />
+          <Route
+            path="/employer/applications"
+            element={<EmployerApplicationsPage />}
+          />
+        </Route>
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+        {/* Admin routes */}
+        <Route
+          element={
+            <ProtectedRoute allowedRoles={['ADMIN', 'SUPERUSER']} />
+          }
+        >
+          <Route
+            path="/admin/dashboard"
+            element={<AdminDashboard />}
+          />
+        </Route>
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
+        {/* Unknown routes */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
     </>
   )
 }
