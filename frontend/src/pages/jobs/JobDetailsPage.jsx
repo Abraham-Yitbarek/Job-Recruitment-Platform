@@ -1,4 +1,5 @@
 
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -14,45 +15,294 @@ import {
   GraduationCap,
 } from 'lucide-react'
 
-const sampleJob = {
-  title: 'Senior Software Engineer',
-  company: 'EthioTech Solutions',
-  location: 'Addis Ababa, Ethiopia',
-  employmentType: 'Full-time',
-  workplace: 'Hybrid',
-  experience: '3–5 years',
-  salary: 'Negotiable',
-  posted: '2 days ago',
-  deadline: 'January 15, 2027',
-  category: 'Technology',
-  description:
-    'EthioTech Solutions is looking for a talented Senior Software Engineer to join our growing engineering team. You will work on modern software solutions, collaborate with experienced professionals, and help build reliable applications that solve real-world problems.',
-  responsibilities: [
-    'Design, develop, and maintain scalable software applications.',
-    'Write clean, maintainable, and efficient code.',
-    'Collaborate with designers, product managers, and developers.',
-    'Review code and contribute to engineering best practices.',
-    'Identify and resolve technical issues.',
-    'Participate in technical planning and architecture decisions.',
-  ],
-  requirements: [
-    'Bachelor’s degree in Computer Science or a related field.',
-    'At least 3 years of professional software development experience.',
-    'Strong knowledge of JavaScript, Python, or similar languages.',
-    'Experience working with REST APIs and relational databases.',
-    'Understanding of version control systems such as Git.',
-    'Strong communication and problem-solving skills.',
-  ],
-  benefits: [
-    'Competitive compensation.',
-    'Professional development opportunities.',
-    'Flexible working arrangements.',
-    'Collaborative and supportive working environment.',
-  ],
+import jobService from '../../services/jobService'
+
+const formatLabel = (value) => {
+  if (!value) return 'Not specified'
+
+  return value
+    .toLowerCase()
+    .split('_')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ')
+}
+
+const formatDate = (date) => {
+  if (!date) return 'Not specified'
+
+  const parsedDate = new Date(date)
+
+  if (Number.isNaN(parsedDate.getTime())) {
+    return 'Not specified'
+  }
+
+  return parsedDate.toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  })
+}
+
+const formatPostedDate = (date) => {
+  if (!date) return 'Recently posted'
+
+  const parsedDate = new Date(date)
+
+  if (Number.isNaN(parsedDate.getTime())) {
+    return 'Recently posted'
+  }
+
+  const days = Math.floor(
+    (Date.now() - parsedDate.getTime()) / (1000 * 60 * 60 * 24)
+  )
+
+  if (days <= 0) return 'Today'
+  if (days === 1) return '1 day ago'
+  if (days < 30) return `${days} days ago`
+
+  const months = Math.floor(days / 30)
+
+  if (months === 1) return '1 month ago'
+  if (months < 12) return `${months} months ago`
+
+  const years = Math.floor(months / 12)
+
+  return years === 1 ? '1 year ago' : `${years} years ago`
+}
+
+const formatSalary = (job) => {
+  if (!job.show_salary) return 'Salary not disclosed'
+
+  if (job.salary_min == null && job.salary_max == null) {
+    return 'Negotiable'
+  }
+
+  const currency = job.salary_currency || 'ETB'
+
+  const formatAmount = (amount) =>
+    Number(amount).toLocaleString(undefined, {
+      maximumFractionDigits: 2,
+    })
+
+  let salary
+
+  if (job.salary_min != null && job.salary_max != null) {
+    salary = `${formatAmount(job.salary_min)} - ${formatAmount(job.salary_max)}`
+  } else if (job.salary_min != null) {
+    salary = `From ${formatAmount(job.salary_min)}`
+  } else {
+    salary = `Up to ${formatAmount(job.salary_max)}`
+  }
+
+  const period = job.salary_period
+    ? ` / ${formatLabel(job.salary_period)}`
+    : ''
+
+  return `${currency} ${salary}${period}`
+}
+
+const getLocation = (job) => {
+  if (job.location_type === 'REMOTE') {
+    return job.country ? `Remote · ${job.country}` : 'Remote'
+  }
+
+  return [job.city, job.region, job.country]
+    .filter(Boolean)
+    .join(', ') || 'Location not specified'
+}
+
+const getExperience = (job) => {
+  const minimum = job.min_experience_years
+  const maximum = job.max_experience_years
+
+  if (minimum === 0 && maximum == null) {
+    return 'Entry level / Not specified'
+  }
+
+  if (maximum == null) {
+    return `${minimum}+ years`
+  }
+
+  if (minimum === maximum) {
+    return `${minimum} years`
+  }
+
+  return `${minimum}–${maximum} years`
+}
+
+const formatTextList = (value) => {
+  if (!value) return []
+
+  return value
+    .split(/\r?\n/)
+    .map((item) => item.replace(/^[\s•\-*]+/, '').trim())
+    .filter(Boolean)
 }
 
 function JobDetailsPage() {
   const { id } = useParams()
+
+  const [job, setJob] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [savedJobId, setSavedJobId] = useState(null)
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    loadJob()
+  }, [id])
+
+  const loadJob = async () => {
+    setLoading(true)
+    setError('')
+    setJob(null)
+    setSavedJobId(null)
+
+    try {
+      const jobData = await jobService.getJob(id)
+      setJob(jobData)
+
+      if (localStorage.getItem('access_token')) {
+        try {
+          const savedResponse = await jobService.getSavedJobs()
+          const savedList = Array.isArray(savedResponse)
+            ? savedResponse
+            : savedResponse?.results || []
+
+          const saved = savedList.find(
+            (item) => item.job === jobData.id
+          )
+
+          if (saved) {
+            setSavedJobId(saved.id)
+          }
+        } catch {
+          setSavedJobId(null)
+        }
+      }
+    } catch (err) {
+      setError(
+        err.response?.data?.detail ||
+          'Unable to load this job. It may have been removed or is no longer available.'
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleSaveJob = async () => {
+    if (!localStorage.getItem('access_token')) {
+      window.alert('Please log in to save this job.')
+      return
+    }
+
+    if (saving || !job) return
+
+    setSaving(true)
+    setError('')
+
+    try {
+      if (savedJobId) {
+        await jobService.removeSavedJob(savedJobId)
+        setSavedJobId(null)
+      } else {
+        const saved = await jobService.saveJob(job.id)
+        setSavedJobId(saved.id)
+      }
+    } catch (err) {
+      setError(
+        err.response?.data?.detail ||
+          'Unable to update your saved jobs. Please try again.'
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleShare = async () => {
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: job.title,
+          url: window.location.href,
+        })
+      } else {
+        await navigator.clipboard.writeText(window.location.href)
+        window.alert('Job link copied.')
+      }
+    } catch (err) {
+      if (err.name !== 'AbortError') {
+        window.alert('Unable to share this job.')
+      }
+    }
+  }
+
+  const handleApply = () => {
+    if (!localStorage.getItem('access_token')) {
+      window.alert('Please log in to apply for this job.')
+      return
+    }
+
+    window.alert(
+      'Job application submission will be available when the applications feature is connected.'
+    )
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-50 px-6 py-24">
+        <div className="mx-auto max-w-7xl rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center">
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-blue-100 border-t-blue-700" />
+
+          <p className="mt-4 text-sm text-slate-500">
+            Loading job details...
+          </p>
+        </div>
+      </div>
+    )
+  }
+
+  if (error && !job) {
+    return (
+      <div className="min-h-screen bg-slate-50 px-6 py-12">
+        <div className="mx-auto max-w-3xl">
+          <Link
+            to="/jobs"
+            className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-blue-700"
+          >
+            <ArrowLeft size={17} />
+            Back to jobs
+          </Link>
+
+          <div className="mt-8 rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center">
+            <BriefcaseBusiness
+              size={40}
+              className="mx-auto text-slate-300"
+            />
+
+            <h2 className="mt-4 text-xl font-bold text-slate-900">
+              Unable to load job
+            </h2>
+
+            <p className="mt-2 text-sm text-slate-500">
+              {error}
+            </p>
+
+            <button
+              type="button"
+              onClick={loadJob}
+              className="mt-6 rounded-lg bg-blue-700 px-6 py-3 text-sm font-semibold text-white hover:bg-blue-800"
+            >
+              Try again
+            </button>
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  const responsibilities = formatTextList(job.responsibilities)
+  const requirements = formatTextList(job.requirements)
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -68,7 +318,6 @@ function JobDetailsPage() {
       </div>
 
       <div className="mx-auto grid max-w-7xl gap-8 px-6 py-8 lg:grid-cols-[1fr_340px]">
-
         {/* Main job content */}
         <main>
           {/* Job header */}
@@ -81,15 +330,15 @@ function JobDetailsPage() {
 
                 <div>
                   <span className="text-xs font-semibold uppercase tracking-wider text-blue-700">
-                    {sampleJob.category}
+                    {job.category_name || 'Job opportunity'}
                   </span>
 
                   <h1 className="mt-2 text-2xl font-bold text-slate-900 sm:text-3xl">
-                    {sampleJob.title}
+                    {job.title}
                   </h1>
 
                   <p className="mt-2 font-medium text-slate-600">
-                    {sampleJob.company}
+                    {job.company_name || 'Company'}
                   </p>
                 </div>
               </div>
@@ -102,31 +351,29 @@ function JobDetailsPage() {
             <div className="mt-7 flex flex-wrap gap-x-6 gap-y-4 border-t border-slate-100 pt-6 text-sm text-slate-500">
               <span className="flex items-center gap-2">
                 <MapPin size={17} />
-                {sampleJob.location}
+                {getLocation(job)}
               </span>
 
               <span className="flex items-center gap-2">
                 <BriefcaseBusiness size={17} />
-                {sampleJob.employmentType}
+                {formatLabel(job.employment_type)}
               </span>
 
               <span className="flex items-center gap-2">
                 <Clock size={17} />
-                {sampleJob.workplace}
+                {formatLabel(job.location_type)}
               </span>
 
               <span className="flex items-center gap-2">
                 <GraduationCap size={17} />
-                {sampleJob.experience}
+                {getExperience(job)}
               </span>
             </div>
 
             <div className="mt-7 flex flex-wrap gap-3">
               <button
                 type="button"
-                onClick={() => {
-                  alert('Please log in to apply for this job.')
-                }}
+                onClick={handleApply}
                 className="flex-1 rounded-xl bg-blue-700 px-7 py-3.5 font-semibold text-white transition hover:bg-blue-800 sm:flex-none"
               >
                 Apply for this job
@@ -134,31 +381,37 @@ function JobDetailsPage() {
 
               <button
                 type="button"
-                aria-label="Save job"
-                className="rounded-xl border border-slate-200 p-3.5 text-slate-600 transition hover:border-blue-200 hover:text-blue-700"
+                onClick={handleSaveJob}
+                disabled={saving}
+                aria-label={savedJobId ? 'Remove saved job' : 'Save job'}
+                title={savedJobId ? 'Remove saved job' : 'Save job'}
+                className={`rounded-xl border p-3.5 transition disabled:opacity-50 ${
+                  savedJobId
+                    ? 'border-blue-200 bg-blue-50 text-blue-700'
+                    : 'border-slate-200 text-slate-600 hover:border-blue-200 hover:text-blue-700'
+                }`}
               >
-                <Bookmark size={20} />
+                <Bookmark
+                  size={20}
+                  fill={savedJobId ? 'currentColor' : 'none'}
+                />
               </button>
 
               <button
                 type="button"
                 aria-label="Share job"
-                onClick={() => {
-                  if (navigator.share) {
-                    navigator.share({
-                      title: sampleJob.title,
-                      url: window.location.href,
-                    })
-                  } else {
-                    navigator.clipboard.writeText(window.location.href)
-                    alert('Job link copied.')
-                  }
-                }}
+                onClick={handleShare}
                 className="rounded-xl border border-slate-200 p-3.5 text-slate-600 transition hover:border-blue-200 hover:text-blue-700"
               >
                 <Share2 size={20} />
               </button>
             </div>
+
+            {error && (
+              <p className="mt-4 text-sm text-red-600">
+                {error}
+              </p>
+            )}
           </section>
 
           {/* Job description */}
@@ -167,73 +420,79 @@ function JobDetailsPage() {
               Job Description
             </h2>
 
-            <p className="mt-5 leading-8 text-slate-600">
-              {sampleJob.description}
+            <p className="mt-5 whitespace-pre-line leading-8 text-slate-600">
+              {job.description || 'No job description provided.'}
             </p>
 
-            <div className="mt-9">
-              <h3 className="text-lg font-bold text-slate-900">
-                Key Responsibilities
-              </h3>
+            {responsibilities.length > 0 && (
+              <div className="mt-9">
+                <h3 className="text-lg font-bold text-slate-900">
+                  Key Responsibilities
+                </h3>
 
-              <ul className="mt-5 space-y-4">
-                {sampleJob.responsibilities.map((item) => (
-                  <li
-                    key={item}
-                    className="flex items-start gap-3 text-sm leading-7 text-slate-600"
-                  >
-                    <CheckCircle2
-                      size={19}
-                      className="mt-1 shrink-0 text-emerald-600"
-                    />
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            </div>
+                <ul className="mt-5 space-y-4">
+                  {responsibilities.map((item, index) => (
+                    <li
+                      key={index}
+                      className="flex items-start gap-3 text-sm leading-7 text-slate-600"
+                    >
+                      <CheckCircle2
+                        size={19}
+                        className="mt-1 shrink-0 text-emerald-600"
+                      />
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
-            <div className="mt-9">
-              <h3 className="text-lg font-bold text-slate-900">
-                Requirements and Qualifications
-              </h3>
+            {requirements.length > 0 && (
+              <div className="mt-9">
+                <h3 className="text-lg font-bold text-slate-900">
+                  Requirements and Qualifications
+                </h3>
 
-              <ul className="mt-5 space-y-4">
-                {sampleJob.requirements.map((item) => (
-                  <li
-                    key={item}
-                    className="flex items-start gap-3 text-sm leading-7 text-slate-600"
-                  >
-                    <CheckCircle2
-                      size={19}
-                      className="mt-1 shrink-0 text-emerald-600"
-                    />
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="mt-9">
-              <h3 className="text-lg font-bold text-slate-900">
-                Benefits
-              </h3>
-
-              <ul className="mt-5 space-y-4">
-                {sampleJob.benefits.map((item) => (
-                  <li
-                    key={item}
-                    className="flex items-start gap-3 text-sm leading-7 text-slate-600"
-                  >
-                    <CheckCircle2
-                      size={19}
-                      className="mt-1 shrink-0 text-emerald-600"
-                    />
-                    {item}
-                  </li>
-                ))}
-              </ul>
-            </div>
+                <ul className="mt-5 space-y-4">
+                  {requirements.map((item, index) => (
+                    <li
+                      key={index}
+                      className="flex items-start gap-3 text-sm leading-7 text-slate-600"
+                    >
+                      <CheckCircle2
+                        size={19}
+                        className="mt-1 shrink-0 text-emerald-600"
+                      />
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
+
+          {/* Job skills */}
+          {job.job_skills?.length > 0 && (
+            <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-7">
+              <h2 className="text-xl font-bold text-slate-900">
+                Required and Preferred Skills
+              </h2>
+
+              <div className="mt-5 flex flex-wrap gap-3">
+                {job.job_skills.map((item) => (
+                  <span
+                    key={item.id}
+                    className="rounded-lg bg-slate-100 px-4 py-2 text-sm text-slate-700"
+                  >
+                    {item.skill_name || 'Skill'}
+                    <span className="ml-2 text-xs text-slate-400">
+                      {item.is_required ? 'Required' : 'Preferred'}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </section>
+          )}
         </main>
 
         {/* Sidebar */}
@@ -250,7 +509,7 @@ function JobDetailsPage() {
                 <div>
                   <p className="text-xs text-slate-400">Salary</p>
                   <p className="mt-1 text-sm font-semibold text-slate-800">
-                    {sampleJob.salary}
+                    {formatSalary(job)}
                   </p>
                 </div>
               </div>
@@ -261,7 +520,18 @@ function JobDetailsPage() {
                 <div>
                   <p className="text-xs text-slate-400">Employment type</p>
                   <p className="mt-1 text-sm font-semibold text-slate-800">
-                    {sampleJob.employmentType}
+                    {formatLabel(job.employment_type)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3">
+                <GraduationCap className="text-blue-700" size={21} />
+
+                <div>
+                  <p className="text-xs text-slate-400">Experience level</p>
+                  <p className="mt-1 text-sm font-semibold text-slate-800">
+                    {formatLabel(job.experience_level)}
                   </p>
                 </div>
               </div>
@@ -270,9 +540,11 @@ function JobDetailsPage() {
                 <CalendarDays className="text-blue-700" size={21} />
 
                 <div>
-                  <p className="text-xs text-slate-400">Application deadline</p>
+                  <p className="text-xs text-slate-400">
+                    Application deadline
+                  </p>
                   <p className="mt-1 text-sm font-semibold text-slate-800">
-                    {sampleJob.deadline}
+                    {formatDate(job.application_deadline)}
                   </p>
                 </div>
               </div>
@@ -283,7 +555,18 @@ function JobDetailsPage() {
                 <div>
                   <p className="text-xs text-slate-400">Date posted</p>
                   <p className="mt-1 text-sm font-semibold text-slate-800">
-                    {sampleJob.posted}
+                    {formatPostedDate(job.published_at || job.created_at)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3">
+                <MapPin className="text-blue-700" size={21} />
+
+                <div>
+                  <p className="text-xs text-slate-400">Location</p>
+                  <p className="mt-1 text-sm font-semibold text-slate-800">
+                    {getLocation(job)}
                   </p>
                 </div>
               </div>
@@ -298,7 +581,7 @@ function JobDetailsPage() {
 
               <div>
                 <h3 className="font-bold text-slate-900">
-                  {sampleJob.company}
+                  {job.company_name || 'Employer'}
                 </h3>
 
                 <p className="text-xs text-slate-500">
@@ -308,19 +591,12 @@ function JobDetailsPage() {
             </div>
 
             <p className="mt-5 text-sm leading-7 text-slate-600">
-              Learn more about this employer and explore their career opportunities.
+              This job opportunity is provided by {job.company_name || 'the employer'}.
             </p>
-
-            <button
-              type="button"
-              className="mt-5 w-full rounded-xl border border-slate-200 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
-            >
-              View Company
-            </button>
           </section>
 
           <p className="text-center text-xs text-slate-400">
-            Job reference: {id}
+            Job reference: {job.id}
           </p>
         </aside>
       </div>
