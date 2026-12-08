@@ -13,6 +13,23 @@ from .models import (
 
 
 class JobSeekerProfileSerializer(serializers.ModelSerializer):
+    first_name = serializers.CharField(
+        source="user.first_name",
+        required=False,
+        allow_blank=True,
+    )
+
+    last_name = serializers.CharField(
+        source="user.last_name",
+        required=False,
+        allow_blank=True,
+    )
+
+    email = serializers.EmailField(
+        source="user.email",
+        read_only=True,
+    )
+
     class Meta:
         model = JobSeekerProfile
         fields = "__all__"
@@ -22,6 +39,19 @@ class JobSeekerProfileSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
+
+    def update(self, instance, validated_data):
+        user_data = validated_data.pop("user", {})
+
+        if user_data:
+            user = instance.user
+
+            for field, value in user_data.items():
+                setattr(user, field, value)
+
+            user.save(update_fields=list(user_data.keys()))
+
+        return super().update(instance, validated_data)
 
 
 class EducationSerializer(serializers.ModelSerializer):

@@ -14,6 +14,10 @@ import authService from '../../services/authService'
 function getErrorMessage(error) {
   const responseData = error.response?.data
 
+  if (typeof responseData === 'string') {
+    return responseData
+  }
+
   if (typeof responseData?.detail === 'string') {
     return responseData.detail
   }
@@ -27,25 +31,30 @@ function getErrorMessage(error) {
   }
 
   if (responseData && typeof responseData === 'object') {
-    const firstError = Object.values(responseData).flat()[0]
+    const firstError = Object.values(responseData)
+      .flat(Infinity)
+      .find((value) => typeof value === 'string' && value.trim())
 
-    if (typeof firstError === 'string') {
+    if (firstError) {
       return firstError
     }
   }
 
-  return 'Your verification link may be invalid or expired. Please try again or request a new verification email.'
+  return (
+    'Your verification link may be invalid or expired. ' +
+    'Please try again or request a new verification email.'
+  )
 }
 
 function VerifyEmailPage() {
   const [searchParams] = useSearchParams()
-  const token = searchParams.get('token')
+  const token = searchParams.get('token')?.trim()
 
   const [status, setStatus] = useState('pending')
   const [error, setError] = useState('')
 
   const handleVerification = async () => {
-    if (!token || status === 'loading') {
+    if (!token || status === 'loading' || status === 'success') {
       return
     }
 
@@ -77,7 +86,10 @@ function VerifyEmailPage() {
       </p>
 
       {!token && (
-        <div className="mt-7 rounded-xl border border-red-200 bg-red-50 p-4 text-left">
+        <div
+          role="alert"
+          className="mt-7 rounded-xl border border-red-200 bg-red-50 p-4 text-left"
+        >
           <div className="flex items-center gap-2 text-sm font-semibold text-red-700">
             <AlertCircle size={18} />
             Verification link is missing
@@ -93,7 +105,7 @@ function VerifyEmailPage() {
         <button
           type="button"
           onClick={handleVerification}
-          className="mt-8 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 py-3.5 font-semibold text-white transition hover:bg-blue-800"
+          className="mt-8 flex w-full items-center justify-center gap-2 rounded-xl bg-blue-700 py-3.5 font-semibold text-white transition hover:bg-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
         >
           Verify Email Address
           <ArrowRight size={18} />
@@ -101,14 +113,21 @@ function VerifyEmailPage() {
       )}
 
       {status === 'loading' && (
-        <div className="mt-8 flex items-center justify-center gap-2 text-sm font-medium text-blue-700">
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-8 flex items-center justify-center gap-2 text-sm font-medium text-blue-700"
+        >
           <LoaderCircle size={19} className="animate-spin" />
           Verifying your email...
         </div>
       )}
 
       {status === 'success' && (
-        <div className="mt-8 rounded-xl border border-green-200 bg-green-50 p-5">
+        <div
+          role="status"
+          className="mt-8 rounded-xl border border-green-200 bg-green-50 p-5"
+        >
           <CheckCircle2
             size={30}
             className="mx-auto text-green-600"
@@ -133,7 +152,10 @@ function VerifyEmailPage() {
       )}
 
       {status === 'error' && (
-        <div className="mt-8 rounded-xl border border-red-200 bg-red-50 p-5">
+        <div
+          role="alert"
+          className="mt-8 rounded-xl border border-red-200 bg-red-50 p-5"
+        >
           <AlertCircle
             size={28}
             className="mx-auto text-red-600"
@@ -151,7 +173,8 @@ function VerifyEmailPage() {
             <button
               type="button"
               onClick={handleVerification}
-              className="mt-4 font-semibold text-red-700 underline hover:text-red-800"
+              disabled={status === 'loading'}
+              className="mt-4 font-semibold text-red-700 underline transition hover:text-red-800 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Try again
             </button>

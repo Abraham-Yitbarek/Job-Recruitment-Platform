@@ -1,5 +1,5 @@
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   User,
@@ -14,20 +14,70 @@ import {
   Save,
 } from 'lucide-react'
 
+import profileService from '../../services/profileService'
+
+const initialProfile = {
+  first_name: '',
+  last_name: '',
+  email: '',
+  phone: '',
+  country: 'Ethiopia',
+  city: '',
+  years_experience: 0,
+  professional_summary: '',
+  linkedin_url: '',
+  portfolio_url: '',
+  profile_picture: null,
+}
+
+function getErrorMessage(error) {
+  const data = error.response?.data
+
+  if (typeof data === 'string') return data
+  if (data?.detail) return data.detail
+  if (data?.error) return data.error
+
+  if (data && typeof data === 'object') {
+    const firstError = Object.values(data).flat()[0]
+
+    if (typeof firstError === 'string') return firstError
+  }
+
+  return error.message || 'Something went wrong. Please try again.'
+}
+
 function ProfilePage() {
-  const [profile, setProfile] = useState({
-    first_name: '',
-    last_name: '',
-    email: '',
-    phone: '',
-    professional_title: '',
-    country: 'Ethiopia',
-    city: '',
-    years_experience: '',
-    professional_summary: '',
-    linkedin_url: '',
-    portfolio_url: '',
-  })
+  const [profile, setProfile] = useState(initialProfile)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
+
+  const fileInputRef = useRef(null)
+
+  useEffect(() => {
+    const loadProfile = async () => {
+      try {
+        setLoading(true)
+        setError('')
+
+        const data = await profileService.getProfile()
+
+        setProfile({
+          ...initialProfile,
+          ...data,
+          years_experience: data.years_experience ?? 0,
+        })
+      } catch (err) {
+        setError(getErrorMessage(err))
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadProfile()
+  }, [])
 
   const handleChange = (event) => {
     const { name, value } = event.target
@@ -36,11 +86,96 @@ function ProfilePage() {
       ...previous,
       [name]: value,
     }))
+
+    setSuccess('')
   }
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault()
-    // Profile update API will be connected later.
+
+    try {
+      setSaving(true)
+      setError('')
+      setSuccess('')
+
+      const profileData = {
+        first_name: profile.first_name.trim(),
+        last_name: profile.last_name.trim(),
+        phone: profile.phone,
+        country: profile.country,
+        city: profile.city,
+        years_experience: Number(profile.years_experience) || 0,
+        professional_summary: profile.professional_summary,
+        linkedin_url: profile.linkedin_url,
+        portfolio_url: profile.portfolio_url,
+      }
+
+      const updatedProfile = await profileService.updateProfile(profileData)
+
+      setProfile((previous) => ({
+        ...previous,
+        ...updatedProfile,
+      }))
+
+      setSuccess('Your profile has been updated successfully.')
+    } catch (err) {
+      setError(getErrorMessage(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handlePhotoChange = async (event) => {
+    const image = event.target.files?.[0]
+
+    if (!image) return
+
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp']
+
+    if (!allowedTypes.includes(image.type)) {
+      setError('Please select a JPG, PNG, or WEBP image.')
+      event.target.value = ''
+      return
+    }
+
+    if (image.size > 5 * 1024 * 1024) {
+      setError('Your profile photo must be smaller than 5 MB.')
+      event.target.value = ''
+      return
+    }
+
+    try {
+      setUploading(true)
+      setError('')
+      setSuccess('')
+
+      const updatedProfile = await profileService.uploadProfilePicture(image)
+
+      setProfile((previous) => ({
+        ...previous,
+        ...updatedProfile,
+      }))
+
+      setSuccess('Your profile photo has been updated successfully.')
+    } catch (err) {
+      setError(getErrorMessage(err))
+    } finally {
+      setUploading(false)
+      event.target.value = ''
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+        <div className="text-center">
+          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-blue-100 border-t-blue-700" />
+          <p className="mt-4 text-sm text-slate-500">
+            Loading your profile...
+          </p>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -74,6 +209,25 @@ function ProfilePage() {
           </div>
         </div>
 
+        {/* Notifications */}
+        {error && (
+          <div
+            role="alert"
+            className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"
+          >
+            {error}
+          </div>
+        )}
+
+        {success && (
+          <div
+            role="status"
+            className="mb-6 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700"
+          >
+            {success}
+          </div>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-7">
 
           {/* Profile photo */}
@@ -83,21 +237,39 @@ function ProfilePage() {
             </h2>
 
             <div className="mt-5 flex flex-col gap-5 sm:flex-row sm:items-center">
-              <div className="flex h-24 w-24 items-center justify-center rounded-full bg-slate-100 text-slate-400">
-                <User size={42} />
+              <div className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full bg-slate-100 text-slate-400">
+                {profile.profile_picture ? (
+                  <img
+                    src={profile.profile_picture}
+                    alt="Profile"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <User size={42} />
+                )}
               </div>
 
               <div>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={handlePhotoChange}
+                  className="hidden"
+                />
+
                 <button
                   type="button"
-                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+                  disabled={uploading}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <Camera size={17} />
-                  Upload Photo
+                  {uploading ? 'Uploading...' : 'Upload Photo'}
                 </button>
 
                 <p className="mt-2 text-xs text-slate-400">
-                  JPG or PNG. Image upload will be connected later.
+                  JPG, PNG, or WEBP. Maximum size: 5 MB.
                 </p>
               </div>
             </div>
@@ -161,11 +333,14 @@ function ProfilePage() {
                     name="email"
                     type="email"
                     value={profile.email}
-                    onChange={handleChange}
-                    placeholder="you@example.com"
-                    className="w-full rounded-xl border border-slate-200 py-3 pl-11 pr-4 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+                    readOnly
+                    className="w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-50 py-3 pl-11 pr-4 text-sm text-slate-500 outline-none"
                   />
                 </div>
+
+                <p className="mt-1 text-xs text-slate-400">
+                  Email changes require a separate verification process.
+                </p>
               </div>
 
               <div>
@@ -206,20 +381,6 @@ function ProfilePage() {
             <div className="mt-6 space-y-5">
               <div>
                 <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Professional Title
-                </label>
-
-                <input
-                  name="professional_title"
-                  value={profile.professional_title}
-                  onChange={handleChange}
-                  placeholder="e.g. Full Stack Developer"
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
-                />
-              </div>
-
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
                   Professional Summary
                 </label>
 
@@ -242,6 +403,7 @@ function ProfilePage() {
                   name="years_experience"
                   type="number"
                   min="0"
+                  max="32767"
                   value={profile.years_experience}
                   onChange={handleChange}
                   placeholder="e.g. 3"
@@ -370,22 +532,23 @@ function ProfilePage() {
               </div>
             </div>
 
-            <button
-              type="button"
-              className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+            <Link
+              to="/job-seeker/education"
+              className="rounded-lg border border-slate-200 px-4 py-2.5 text-center text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
             >
-              Add Education
-            </button>
+              Manage Education
+            </Link>
           </section>
 
           {/* Save */}
           <div className="flex justify-end">
             <button
               type="submit"
-              className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-7 py-3.5 text-sm font-semibold text-white transition hover:bg-blue-800"
+              disabled={saving || uploading}
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-7 py-3.5 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Save size={18} />
-              Save Profile
+              {saving ? 'Saving...' : 'Save Profile'}
             </button>
           </div>
 

@@ -17,6 +17,8 @@ import GoogleOnboardingPage from './pages/auth/GoogleOnboardingPage'
 // Job seeker pages
 import JobSeekerDashboard from './pages/job-seeker/DashboardPage'
 import JobSeekerProfile from './pages/job-seeker/ProfilePage'
+import EducationPage from './pages/job-seeker/EducationPage'
+import ExperiencePage from './pages/job-seeker/ExperiencePage'
 
 // Employer pages
 import EmployerDashboard from './pages/employer/DashboardPage'
@@ -76,6 +78,14 @@ function App() {
           <Route
             path="/job-seeker/profile"
             element={<JobSeekerProfile />}
+          />
+          <Route
+            path="/job-seeker/education"
+            element={<EducationPage />}
+          />
+          <Route
+            path="/job-seeker/experience"
+            element={<ExperiencePage />}
           />
         </Route>
 
