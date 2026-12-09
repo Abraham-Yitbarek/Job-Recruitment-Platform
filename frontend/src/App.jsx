@@ -31,9 +31,12 @@ import EmployerDashboard from './pages/employer/DashboardPage'
 import CompanyPage from './pages/employer/CompanyPage'
 import EmployerJobsPage from './pages/employer/JobsPage'
 import EmployerApplicationsPage from './pages/employer/ApplicationsPage'
+import TeamPage from './pages/employer/TeamPage'
 
 // Admin pages
 import AdminDashboard from './pages/admin/DashboardPage'
+import AdminCompaniesPage from './pages/admin/CompaniesPage'
+import AdminJobsPage from './pages/admin/JobsPage'
 
 // Shared layouts
 import MainLayout from './layouts/MainLayout'
@@ -41,6 +44,7 @@ import AuthLayout from './layouts/AuthLayout'
 
 // Route protection
 import ProtectedRoute from './routes/ProtectedRoute'
+import CompanyMemberRoute from './routes/CompanyMemberRoute'
 
 // Authentication initialization
 import AuthInitializer from './components/common/AuthInitializer'
@@ -119,12 +123,8 @@ function App() {
           />
         </Route>
 
-        {/* Employer routes */}
-        <Route
-          element={
-            <ProtectedRoute allowedRoles={['EMPLOYER', 'BOTH']} />
-          }
-        >
+        {/* Employer workspace */}
+        <Route element={<CompanyMemberRoute />}>
           <Route
             path="/employer/dashboard"
             element={<EmployerDashboard />}
@@ -143,6 +143,14 @@ function App() {
           />
         </Route>
 
+        {/* Team management */}
+        <Route element={<ProtectedRoute />}>
+          <Route
+            path="/employer/team"
+            element={<TeamPage />}
+          />
+        </Route>
+
         {/* Admin routes */}
         <Route
           element={
@@ -152,6 +160,14 @@ function App() {
           <Route
             path="/admin/dashboard"
             element={<AdminDashboard />}
+          />
+          <Route
+            path="/admin/companies"
+            element={<AdminCompaniesPage />}
+          />
+          <Route
+            path="/admin/jobs"
+            element={<AdminJobsPage />}
           />
         </Route>
 

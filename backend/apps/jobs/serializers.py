@@ -76,7 +76,17 @@ class JobReviewHistorySerializer(serializers.ModelSerializer):
     class Meta:
         model = JobReviewHistory
         fields = "__all__"
-        read_only_fields = "__all__"
+        read_only_fields = (
+            "id",
+            "job",
+            "previous_status",
+            "new_status",
+            "reviewed_by",
+            "notes",
+            "created_at",
+            "updated_at",
+            "reviewed_by_email",
+        )
 
 
 class SavedJobSerializer(serializers.ModelSerializer):

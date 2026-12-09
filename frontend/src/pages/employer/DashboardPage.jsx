@@ -133,7 +133,6 @@ function DashboardPage() {
               aria-label="Notifications"
             >
               <Bell size={20} />
-
               <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-red-500" />
             </button>
 
@@ -178,13 +177,23 @@ function DashboardPage() {
             </div>
           </div>
 
-          <Link
-            to="/employer/company"
-            className="inline-flex items-center gap-2 text-sm font-semibold text-blue-700 hover:text-blue-800"
-          >
-            Manage Company
-            <ArrowRight size={17} />
-          </Link>
+          <div className="flex flex-wrap items-center gap-5">
+            <Link
+              to="/employer/company"
+              className="inline-flex items-center gap-2 text-sm font-semibold text-blue-700 hover:text-blue-800"
+            >
+              Manage Company
+              <ArrowRight size={17} />
+            </Link>
+
+            <Link
+              to="/employer/team"
+              className="inline-flex items-center gap-2 text-sm font-semibold text-blue-700 hover:text-blue-800"
+            >
+              Manage Team
+              <Users size={17} />
+            </Link>
+          </div>
         </div>
 
         {/* Statistics */}

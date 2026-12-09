@@ -1,21 +1,26 @@
 
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 
-from rest_framework import generics, permissions
+from rest_framework import generics, permissions, status
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.response import Response
 
 from apps.companies.models import CompanyMembership
 
 from .models import (
     Job,
     JobCategory,
+    JobReviewHistory,
     JobSkill,
     SavedJob,
 )
 from .serializers import (
     JobCategorySerializer,
     JobSerializer,
+    JobReviewHistorySerializer,
     SavedJobSerializer,
 )
 
@@ -59,9 +64,8 @@ class JobListCreateView(generics.ListCreateAPIView):
             "job_skills__skill",
         )
 
-        if self.request.user.is_authenticated:
-            if self.request.user.is_staff:
-                return queryset
+        if self.request.user.is_authenticated and self.request.user.is_staff:
+            return queryset
 
         return queryset.filter(
             status=Job.Status.PUBLISHED,
@@ -81,7 +85,7 @@ class JobListCreateView(generics.ListCreateAPIView):
             company_id=company_id,
             user=self.request.user,
             status=CompanyMembership.Status.ACTIVE,
-        ).first()
+        ).select_related("company").first()
 
         if not membership:
             raise PermissionDenied(
@@ -128,12 +132,6 @@ class JobDetailView(generics.RetrieveUpdateAPIView):
         if self.request.user.is_authenticated and self.request.user.is_staff:
             return queryset
 
-        if self.request.user.is_authenticated:
-            return queryset.filter(
-                status=Job.Status.PUBLISHED,
-                company__verification_status="VERIFIED",
-            )
-
         return queryset.filter(
             status=Job.Status.PUBLISHED,
             company__verification_status="VERIFIED",
@@ -172,6 +170,87 @@ class JobDetailView(generics.RetrieveUpdateAPIView):
             )
 
         return super().update(request, *args, **kwargs)
+
+
+class EmployerJobSubmitView(generics.GenericAPIView):
+    """
+    Allows authorized company members to submit a draft or rejected
+    job posting for administrator approval.
+    """
+
+    serializer_class = JobSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        job = get_object_or_404(
+            Job.objects.select_for_update().select_related("company"),
+            pk=kwargs["pk"],
+        )
+
+        membership = CompanyMembership.objects.filter(
+            company=job.company,
+            user=request.user,
+            status=CompanyMembership.Status.ACTIVE,
+        ).first()
+
+        if not membership:
+            raise PermissionDenied(
+                "You must be an active member of this company to submit this job."
+            )
+
+        if membership.role not in [
+            CompanyMembership.Role.OWNER,
+            CompanyMembership.Role.HR_MANAGER,
+            CompanyMembership.Role.RECRUITER,
+        ]:
+            raise PermissionDenied(
+                "You do not have permission to submit job postings."
+            )
+
+        if job.status not in [
+            Job.Status.DRAFT,
+            Job.Status.REJECTED,
+        ]:
+            raise ValidationError({
+                "status": "Only draft or rejected jobs can be submitted for approval."
+            })
+
+        if job.company.verification_status != "VERIFIED":
+            raise ValidationError({
+                "company": "Your company must be verified before submitting jobs."
+            })
+
+        previous_status = job.status
+
+        job.status = Job.Status.PENDING_APPROVAL
+        job.rejection_reason = ""
+        job.approved_by = None
+        job.approved_at = None
+
+        job.save(update_fields=[
+            "status",
+            "rejection_reason",
+            "approved_by",
+            "approved_at",
+            "updated_at",
+        ])
+
+        JobReviewHistory.objects.create(
+            job=job,
+            previous_status=previous_status,
+            new_status=Job.Status.PENDING_APPROVAL,
+            reviewed_by=request.user,
+            notes="Job submitted for administrator approval.",
+        )
+
+        return Response(
+            JobSerializer(
+                job,
+                context={"request": request},
+            ).data,
+            status=status.HTTP_200_OK,
+        )
 
 
 class SavedJobListCreateView(generics.ListCreateAPIView):
@@ -221,4 +300,208 @@ class SavedJobDetailView(generics.DestroyAPIView):
     def get_queryset(self):
         return SavedJob.objects.filter(
             user=self.request.user,
+        )
+
+
+# ============================================================
+# ADMIN JOB MANAGEMENT
+# ============================================================
+
+class AdminJobListView(generics.ListAPIView):
+    """Allows administrators to view and filter all job postings."""
+
+    serializer_class = JobSerializer
+    permission_classes = [permissions.IsAdminUser]
+
+    def get_queryset(self):
+        queryset = Job.objects.select_related(
+            "company",
+            "category",
+            "created_by",
+            "approved_by",
+        ).prefetch_related(
+            "job_skills__skill",
+        )
+
+        job_status = self.request.query_params.get("status")
+        search = self.request.query_params.get("search")
+
+        if job_status:
+            queryset = queryset.filter(status=job_status.upper())
+
+        if search:
+            queryset = queryset.filter(
+                Q(title__icontains=search)
+                | Q(company__name__icontains=search)
+                | Q(city__icontains=search)
+                | Q(country__icontains=search)
+            )
+
+        return queryset
+
+
+class AdminJobReviewView(generics.GenericAPIView):
+    """Allows administrators to approve or reject pending jobs."""
+
+    serializer_class = JobSerializer
+    permission_classes = [permissions.IsAdminUser]
+
+    def get_queryset(self):
+        return Job.objects.select_related(
+            "company",
+            "category",
+            "created_by",
+            "approved_by",
+        ).prefetch_related(
+            "job_skills__skill",
+        )
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        job = get_object_or_404(
+            Job.objects.select_for_update().select_related("company"),
+            pk=kwargs["pk"],
+        )
+
+        decision = request.data.get("decision", "").upper()
+        notes = request.data.get("notes", "").strip()
+
+        if job.status != Job.Status.PENDING_APPROVAL:
+            raise ValidationError({
+                "status": "Only jobs awaiting approval can be reviewed."
+            })
+
+        if decision == "APPROVE":
+            if job.company.verification_status != "VERIFIED":
+                raise ValidationError({
+                    "company": "The company must be verified before approving this job."
+                })
+
+            previous_status = job.status
+
+            job.status = Job.Status.APPROVED
+            job.approved_by = request.user
+            job.approved_at = timezone.now()
+            job.rejection_reason = ""
+
+            job.save(update_fields=[
+                "status",
+                "approved_by",
+                "approved_at",
+                "rejection_reason",
+                "updated_at",
+            ])
+
+            JobReviewHistory.objects.create(
+                job=job,
+                previous_status=previous_status,
+                new_status=job.status,
+                reviewed_by=request.user,
+                notes=notes,
+            )
+
+        elif decision == "REJECT":
+            rejection_reason = (
+                request.data.get("rejection_reason", "").strip()
+            )
+
+            if not rejection_reason:
+                raise ValidationError({
+                    "rejection_reason": "A rejection reason is required."
+                })
+
+            previous_status = job.status
+
+            job.status = Job.Status.REJECTED
+            job.approved_by = None
+            job.approved_at = None
+            job.rejection_reason = rejection_reason
+
+            job.save(update_fields=[
+                "status",
+                "approved_by",
+                "approved_at",
+                "rejection_reason",
+                "updated_at",
+            ])
+
+            JobReviewHistory.objects.create(
+                job=job,
+                previous_status=previous_status,
+                new_status=job.status,
+                reviewed_by=request.user,
+                notes=rejection_reason,
+            )
+
+        else:
+            raise ValidationError({
+                "decision": "Decision must be APPROVE or REJECT."
+            })
+
+        return Response(
+            JobSerializer(job, context={"request": request}).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class AdminJobPublishView(generics.GenericAPIView):
+    """Publishes an approved job posting."""
+
+    serializer_class = JobSerializer
+    permission_classes = [permissions.IsAdminUser]
+
+    @transaction.atomic
+    def post(self, request, *args, **kwargs):
+        job = get_object_or_404(
+            Job.objects.select_for_update().select_related("company"),
+            pk=kwargs["pk"],
+        )
+
+        if job.status != Job.Status.APPROVED:
+            raise ValidationError({
+                "status": "Only approved jobs can be published."
+            })
+
+        if job.company.verification_status != "VERIFIED":
+            raise ValidationError({
+                "company": "The company must be verified before publishing."
+            })
+
+        previous_status = job.status
+
+        job.status = Job.Status.PUBLISHED
+        job.published_at = timezone.now()
+
+        job.save(update_fields=[
+            "status",
+            "published_at",
+            "updated_at",
+        ])
+
+        JobReviewHistory.objects.create(
+            job=job,
+            previous_status=previous_status,
+            new_status=job.status,
+            reviewed_by=request.user,
+            notes=request.data.get("notes", "").strip(),
+        )
+
+        return Response(
+            JobSerializer(job, context={"request": request}).data,
+            status=status.HTTP_200_OK,
+        )
+
+
+class AdminJobHistoryView(generics.ListAPIView):
+    """Returns the review history for a specific job."""
+
+    serializer_class = JobReviewHistorySerializer
+    permission_classes = [permissions.IsAdminUser]
+
+    def get_queryset(self):
+        return JobReviewHistory.objects.filter(
+            job_id=self.kwargs["pk"],
+        ).select_related(
+            "reviewed_by",
+            "job",
         )

@@ -1,102 +1,174 @@
 
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
-  LayoutDashboard,
   Users,
   Building2,
   BriefcaseBusiness,
   FileCheck,
   TrendingUp,
   Clock,
-  CheckCircle2,
-  XCircle,
   Eye,
   Search,
   ShieldCheck,
   ArrowUpRight,
   Activity,
 } from 'lucide-react'
-
-const pendingCompanies = [
-  {
-    id: 1,
-    name: 'Ethio Technology Solutions',
-    industry: 'Information Technology',
-    location: 'Addis Ababa, Ethiopia',
-    submitted: 'Dec 7, 2026',
-    initials: 'ET',
-  },
-  {
-    id: 2,
-    name: 'Blue Nile Consulting',
-    industry: 'Consulting',
-    location: 'Addis Ababa, Ethiopia',
-    submitted: 'Dec 6, 2026',
-    initials: 'BN',
-  },
-  {
-    id: 3,
-    name: 'Horizon Healthcare',
-    industry: 'Healthcare',
-    location: 'Hawassa, Ethiopia',
-    submitted: 'Dec 5, 2026',
-    initials: 'HH',
-  },
-]
-
-const pendingJobs = [
-  {
-    id: 1,
-    title: 'Senior Software Engineer',
-    company: 'Ethio Technology Solutions',
-    location: 'Addis Ababa',
-    submitted: 'Dec 7, 2026',
-  },
-  {
-    id: 2,
-    title: 'Finance Manager',
-    company: 'Blue Nile Consulting',
-    location: 'Addis Ababa',
-    submitted: 'Dec 6, 2026',
-  },
-  {
-    id: 3,
-    title: 'Registered Nurse',
-    company: 'Horizon Healthcare',
-    location: 'Hawassa',
-    submitted: 'Dec 5, 2026',
-  },
-]
+import companyService from '../../services/companyService'
+import jobService from '../../services/jobService'
 
 const recentActivity = [
   {
     id: 1,
     title: 'New company registration',
-    description: 'Ethio Technology Solutions submitted verification.',
-    time: '10 minutes ago',
+    description: 'A company submitted verification.',
+    time: 'Recently',
     color: 'bg-blue-100 text-blue-700',
   },
   {
     id: 2,
     title: 'New job submitted',
     description: 'A company submitted a job for approval.',
-    time: '35 minutes ago',
+    time: 'Recently',
     color: 'bg-purple-100 text-purple-700',
   },
   {
     id: 3,
     title: 'New user registered',
     description: 'A new job seeker joined HireHub.',
-    time: '1 hour ago',
+    time: 'Recently',
     color: 'bg-green-100 text-green-700',
   },
 ]
 
+function getErrorMessage(error) {
+  const data = error?.response?.data
+
+  if (typeof data === 'string') return data
+  if (data?.detail) return data.detail
+  if (data?.message) return data.message
+
+  return 'Unable to load dashboard data. Please try again.'
+}
+
+function formatDate(date) {
+  if (!date) return 'Date unavailable'
+
+  const parsedDate = new Date(date)
+
+  if (Number.isNaN(parsedDate.getTime())) {
+    return 'Date unavailable'
+  }
+
+  return parsedDate.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
+function getCompanyLocation(company) {
+  return [company?.city, company?.region, company?.country]
+    .filter(Boolean)
+    .join(', ') || 'Location not provided'
+}
+
+function getJobCompany(job) {
+  if (typeof job.company === 'object' && job.company !== null) {
+    return job.company.name || 'Company not provided'
+  }
+
+  return job.company_name || 'Company not provided'
+}
+
+function getJobLocation(job) {
+  return [job.city, job.region, job.country]
+    .filter(Boolean)
+    .join(', ') || 'Location not provided'
+}
+
+function getInitials(name) {
+  return name
+    ?.split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((word) => word[0])
+    .join('')
+    .toUpperCase() || 'CO'
+}
+
 function DashboardPage() {
   const [companySearch, setCompanySearch] = useState('')
 
-  const filteredCompanies = pendingCompanies.filter((company) =>
-    company.name.toLowerCase().includes(companySearch.toLowerCase()),
+  const [companies, setCompanies] = useState([])
+  const [companiesLoading, setCompaniesLoading] = useState(true)
+  const [companyError, setCompanyError] = useState('')
+
+  const [jobs, setJobs] = useState([])
+  const [jobsLoading, setJobsLoading] = useState(true)
+  const [jobError, setJobError] = useState('')
+
+  const loadCompanies = useCallback(async () => {
+    try {
+      setCompaniesLoading(true)
+      setCompanyError('')
+
+      const response = await companyService.getAdminCompanies()
+
+      const companyList = Array.isArray(response)
+        ? response
+        : response?.results || []
+
+      setCompanies(companyList)
+    } catch (error) {
+      setCompanyError(getErrorMessage(error))
+    } finally {
+      setCompaniesLoading(false)
+    }
+  }, [])
+
+  const loadJobs = useCallback(async () => {
+    try {
+      setJobsLoading(true)
+      setJobError('')
+
+      const response = await jobService.getAdminJobs()
+
+      const jobList = Array.isArray(response)
+        ? response
+        : response?.results || []
+
+      setJobs(jobList)
+    } catch (error) {
+      setJobError(getErrorMessage(error))
+    } finally {
+      setJobsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    loadCompanies()
+    loadJobs()
+  }, [loadCompanies, loadJobs])
+
+  const pendingCompanies = companies.filter((company) =>
+    ['PENDING', 'UNDER_REVIEW'].includes(company.verification_status),
+  )
+
+  const filteredCompanies = pendingCompanies
+    .filter((company) =>
+      company.name?.toLowerCase().includes(companySearch.toLowerCase()),
+    )
+    .slice(0, 3)
+
+  const pendingJobs = jobs
+    .filter((job) => job.status === 'PENDING_APPROVAL')
+    .sort((a, b) => {
+      return new Date(b.created_at || 0) - new Date(a.created_at || 0)
+    })
+
+  const publishedJobs = jobs.filter(
+    (job) => job.status === 'PUBLISHED',
   )
 
   const statistics = [
@@ -109,15 +181,15 @@ function DashboardPage() {
     },
     {
       label: 'Registered Companies',
-      value: '186',
-      change: '+8.2%',
+      value: companiesLoading ? '...' : companies.length.toLocaleString(),
+      change: null,
       icon: Building2,
       color: 'bg-purple-50 text-purple-700',
     },
     {
       label: 'Published Jobs',
-      value: '524',
-      change: '+15.3%',
+      value: jobsLoading ? '...' : publishedJobs.length.toLocaleString(),
+      change: null,
       icon: BriefcaseBusiness,
       color: 'bg-green-50 text-green-700',
     },
@@ -182,10 +254,12 @@ function DashboardPage() {
                     <Icon size={21} />
                   </div>
 
-                  <span className="flex items-center gap-1 text-xs font-semibold text-green-700">
-                    <TrendingUp size={14} />
-                    {item.change}
-                  </span>
+                  {item.change && (
+                    <span className="flex items-center gap-1 text-xs font-semibold text-green-700">
+                      <TrendingUp size={14} />
+                      {item.change}
+                    </span>
+                  )}
                 </div>
 
                 <p className="mt-5 text-sm text-slate-500">
@@ -205,13 +279,17 @@ function DashboardPage() {
           {[
             {
               label: 'Companies Awaiting Review',
-              value: '12',
+              value: companiesLoading
+                ? '...'
+                : pendingCompanies.length.toLocaleString(),
               icon: Building2,
               color: 'text-amber-700 bg-amber-50',
             },
             {
               label: 'Jobs Awaiting Approval',
-              value: '28',
+              value: jobsLoading
+                ? '...'
+                : pendingJobs.length.toLocaleString(),
               icon: BriefcaseBusiness,
               color: 'text-blue-700 bg-blue-50',
             },
@@ -263,7 +341,9 @@ function DashboardPage() {
               </div>
 
               <span className="w-fit rounded-full bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700">
-                12 Pending
+                {companiesLoading
+                  ? 'Loading...'
+                  : `${pendingCompanies.length} Pending`}
               </span>
             </div>
 
@@ -285,7 +365,25 @@ function DashboardPage() {
             </div>
 
             <div className="divide-y divide-slate-100">
-              {filteredCompanies.length > 0 ? (
+              {companiesLoading ? (
+                <p className="p-8 text-center text-sm text-slate-500">
+                  Loading companies...
+                </p>
+              ) : companyError ? (
+                <div className="p-6 text-center">
+                  <p className="text-sm text-red-600">
+                    {companyError}
+                  </p>
+
+                  <button
+                    type="button"
+                    onClick={loadCompanies}
+                    className="mt-3 text-sm font-semibold text-blue-700 hover:text-blue-800"
+                  >
+                    Try again
+                  </button>
+                </div>
+              ) : filteredCompanies.length > 0 ? (
                 filteredCompanies.map((company) => (
                   <div
                     key={company.id}
@@ -293,7 +391,7 @@ function DashboardPage() {
                   >
                     <div className="flex items-start gap-3">
                       <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-sm font-bold text-slate-700">
-                        {company.initials}
+                        {getInitials(company.name)}
                       </div>
 
                       <div>
@@ -302,43 +400,45 @@ function DashboardPage() {
                         </h3>
 
                         <p className="mt-1 text-xs text-slate-500">
-                          {company.industry}
+                          {company.industry || 'Industry not provided'}
                         </p>
 
                         <p className="mt-1 text-xs text-slate-400">
-                          {company.location}
+                          {getCompanyLocation(company)}
                         </p>
 
                         <p className="mt-1 text-xs text-slate-400">
-                          Submitted {company.submitted}
+                          Submitted {formatDate(company.created_at)}
                         </p>
                       </div>
                     </div>
 
-                    <button
-                      type="button"
+                    <Link
+                      to="/admin/companies"
                       className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-blue-700"
                     >
                       <Eye size={15} />
                       Review
-                    </button>
+                    </Link>
                   </div>
                 ))
               ) : (
                 <p className="p-8 text-center text-sm text-slate-500">
-                  No matching companies found.
+                  {companySearch
+                    ? 'No matching companies found.'
+                    : 'There are no companies awaiting review.'}
                 </p>
               )}
             </div>
 
             <div className="border-t border-slate-100 p-5">
-              <button
-                type="button"
+              <Link
+                to="/admin/companies"
                 className="flex w-full items-center justify-center gap-2 text-sm font-semibold text-blue-700 transition hover:text-blue-800"
               >
                 View All Companies
                 <ArrowUpRight size={16} />
-              </button>
+              </Link>
             </div>
           </section>
 
@@ -356,48 +456,73 @@ function DashboardPage() {
               </div>
 
               <span className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700">
-                28 Pending
+                {jobsLoading ? 'Loading...' : `${pendingJobs.length} Pending`}
               </span>
             </div>
 
             <div className="divide-y divide-slate-100">
-              {pendingJobs.map((job) => (
-                <div key={job.id} className="p-5">
-                  <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-                    <div>
-                      <h3 className="text-sm font-semibold text-slate-900">
-                        {job.title}
-                      </h3>
+              {jobsLoading ? (
+                <p className="p-8 text-center text-sm text-slate-500">
+                  Loading jobs...
+                </p>
+              ) : jobError ? (
+                <div className="p-6 text-center">
+                  <p className="text-sm text-red-600">
+                    {jobError}
+                  </p>
 
-                      <p className="mt-1 text-xs text-slate-500">
-                        {job.company}
-                      </p>
-
-                      <p className="mt-2 text-xs text-slate-400">
-                        {job.location} · Submitted {job.submitted}
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-blue-700"
-                    >
-                      <Eye size={15} />
-                      Review
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={loadJobs}
+                    className="mt-3 text-sm font-semibold text-blue-700 hover:text-blue-800"
+                  >
+                    Try again
+                  </button>
                 </div>
-              ))}
+              ) : pendingJobs.length > 0 ? (
+                pendingJobs.slice(0, 3).map((job) => (
+                  <div key={job.id} className="p-5">
+                    <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+                      <div>
+                        <h3 className="text-sm font-semibold text-slate-900">
+                          {job.title}
+                        </h3>
+
+                        <p className="mt-1 text-xs text-slate-500">
+                          {getJobCompany(job)}
+                        </p>
+
+                        <p className="mt-2 text-xs text-slate-400">
+                          {getJobLocation(job)} · Submitted{' '}
+                          {formatDate(job.created_at)}
+                        </p>
+                      </div>
+
+                      <Link
+                        to="/admin/jobs"
+                        className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-blue-700"
+                      >
+                        <Eye size={15} />
+                        Review
+                      </Link>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <p className="p-8 text-center text-sm text-slate-500">
+                  There are no jobs awaiting approval.
+                </p>
+              )}
             </div>
 
             <div className="border-t border-slate-100 p-5">
-              <button
-                type="button"
+              <Link
+                to="/admin/jobs"
                 className="flex w-full items-center justify-center gap-2 text-sm font-semibold text-blue-700 transition hover:text-blue-800"
               >
                 View All Job Submissions
                 <ArrowUpRight size={16} />
-              </button>
+              </Link>
             </div>
           </section>
         </div>

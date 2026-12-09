@@ -2,6 +2,11 @@
 from django.urls import path
 
 from .views import (
+    AdminJobHistoryView,
+    AdminJobListView,
+    AdminJobPublishView,
+    AdminJobReviewView,
+    EmployerJobSubmitView,
     JobCategoryListView,
     JobDetailView,
     JobListCreateView,
@@ -29,6 +34,11 @@ urlpatterns = [
         JobDetailView.as_view(),
         name="job-detail",
     ),
+    path(
+        "<uuid:pk>/submit/",
+        EmployerJobSubmitView.as_view(),
+        name="employer-job-submit",
+    ),
 
     # Saved jobs
     path(
@@ -40,5 +50,27 @@ urlpatterns = [
         "saved/<uuid:pk>/",
         SavedJobDetailView.as_view(),
         name="saved-job-detail",
+    ),
+
+    # Admin job management
+    path(
+        "admin/",
+        AdminJobListView.as_view(),
+        name="admin-job-list",
+    ),
+    path(
+        "admin/<uuid:pk>/review/",
+        AdminJobReviewView.as_view(),
+        name="admin-job-review",
+    ),
+    path(
+        "admin/<uuid:pk>/publish/",
+        AdminJobPublishView.as_view(),
+        name="admin-job-publish",
+    ),
+    path(
+        "admin/<uuid:pk>/history/",
+        AdminJobHistoryView.as_view(),
+        name="admin-job-history",
     ),
 ]
