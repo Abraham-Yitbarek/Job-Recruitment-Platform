@@ -2,7 +2,6 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  ArrowLeft,
   Bookmark,
   BriefcaseBusiness,
   MapPin,
@@ -97,13 +96,6 @@ function SavedJobsPage() {
   return (
     <div className="min-h-screen bg-slate-50">
       <div className="mx-auto max-w-5xl px-5 py-10 sm:px-8">
-        <Link
-          to="/job-seeker/dashboard"
-          className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition hover:text-blue-700"
-        >
-          <ArrowLeft size={17} />
-          Back to Dashboard
-        </Link>
 
         <div className="mb-8">
           <div className="flex items-center gap-3">

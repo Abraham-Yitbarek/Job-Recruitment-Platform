@@ -1,7 +1,6 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  ArrowLeft,
   Building2,
   Search,
   RefreshCw,
@@ -22,7 +21,6 @@ import {
   Loader2,
   Ban,
 } from 'lucide-react'
-import { Link } from 'react-router-dom'
 import companyService from '../../services/companyService'
 
 const STATUS_STYLES = {
@@ -112,7 +110,6 @@ function CompaniesPage() {
   const [documentToReject, setDocumentToReject] = useState(null)
   const [verificationAction, setVerificationAction] = useState('')
 
-  // Stable function: changing or closing the modal will not trigger another fetch.
   const loadCompanies = useCallback(async (showRefresh = false) => {
     if (showRefresh) {
       setRefreshing(true)
@@ -131,7 +128,6 @@ function CompaniesPage() {
 
       setCompanies(results)
 
-      // Update an open company without reopening a closed modal.
       setSelectedCompany((current) => {
         if (!current) return null
 
@@ -328,14 +324,6 @@ function CompaniesPage() {
       <div className="mx-auto max-w-7xl px-5 py-10 sm:px-8">
         <div className="mb-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
           <div>
-            <Link
-              to="/admin"
-              className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition hover:text-blue-700"
-            >
-              <ArrowLeft size={16} />
-              Back to Dashboard
-            </Link>
-
             <div className="flex items-center gap-2 text-sm font-medium text-blue-700">
               <ShieldCheck size={17} />
               Platform Administration

@@ -137,7 +137,7 @@ function DashboardPage() {
             </button>
 
             <Link
-              to="/employer/jobs"
+              to="/employer/jobs/create"
               className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-800"
             >
               <Plus size={19} />
@@ -230,7 +230,7 @@ function DashboardPage() {
         <div className="grid gap-8 lg:grid-cols-3">
           {/* Job postings */}
           <section className="lg:col-span-2">
-            <div className="mb-5 flex items-center justify-between">
+            <div className="mb-5 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
               <div>
                 <h2 className="text-xl font-bold text-slate-900">
                   Recent Job Postings
@@ -241,12 +241,22 @@ function DashboardPage() {
                 </p>
               </div>
 
-              <Link
-                to="/employer/jobs"
-                className="text-sm font-semibold text-blue-700 hover:text-blue-800"
-              >
-                View All
-              </Link>
+              <div className="flex flex-wrap items-center gap-4">
+                <Link
+                  to="/employer/jobs"
+                  className="text-sm font-semibold text-blue-700 hover:text-blue-800"
+                >
+                  View All
+                </Link>
+
+                <Link
+                  to="/employer/jobs/create"
+                  className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800"
+                >
+                  <Plus size={17} />
+                  Create New Job
+                </Link>
+              </div>
             </div>
 
             <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">

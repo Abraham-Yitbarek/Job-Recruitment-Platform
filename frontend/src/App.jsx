@@ -30,6 +30,7 @@ import SavedJobsPage from './pages/job-seeker/SavedJobsPage'
 import EmployerDashboard from './pages/employer/DashboardPage'
 import CompanyPage from './pages/employer/CompanyPage'
 import EmployerJobsPage from './pages/employer/JobsPage'
+import JobFormPage from './pages/employer/JobFormPage'
 import EmployerApplicationsPage from './pages/employer/ApplicationsPage'
 import TeamPage from './pages/employer/TeamPage'
 
@@ -38,9 +39,10 @@ import AdminDashboard from './pages/admin/DashboardPage'
 import AdminCompaniesPage from './pages/admin/CompaniesPage'
 import AdminJobsPage from './pages/admin/JobsPage'
 
-// Shared layouts
+// Layouts
 import MainLayout from './layouts/MainLayout'
 import AuthLayout from './layouts/AuthLayout'
+import AdminLayout from './layouts/AdminLayout'
 
 // Route protection
 import ProtectedRoute from './routes/ProtectedRoute'
@@ -55,14 +57,7 @@ function App() {
       <AuthInitializer />
 
       <Routes>
-        {/* Public website */}
-        <Route element={<MainLayout />}>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/jobs" element={<JobsPage />} />
-          <Route path="/jobs/:id" element={<JobDetailsPage />} />
-        </Route>
-
-        {/* Authentication */}
+        {/* Authentication pages - No public navbar or footer */}
         <Route element={<AuthLayout />}>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
@@ -75,100 +70,118 @@ function App() {
           />
         </Route>
 
-        {/* Job seeker routes */}
-        <Route
-          element={
-            <ProtectedRoute allowedRoles={['JOB_SEEKER', 'BOTH']} />
-          }
-        >
+        {/* Public, Job Seeker and Employer pages */}
+        <Route element={<MainLayout />}>
+          {/* Public pages */}
+          <Route path="/" element={<HomePage />} />
+          <Route path="/jobs" element={<JobsPage />} />
+          <Route path="/jobs/:id" element={<JobDetailsPage />} />
+
+          {/* Job seeker routes */}
           <Route
-            path="/job-seeker/dashboard"
-            element={<JobSeekerDashboard />}
-          />
-          <Route
-            path="/job-seeker/profile"
-            element={<JobSeekerProfile />}
-          />
-          <Route
-            path="/job-seeker/education"
-            element={<EducationPage />}
-          />
-          <Route
-            path="/job-seeker/experience"
-            element={<ExperiencePage />}
-          />
-          <Route
-            path="/job-seeker/skills"
-            element={<SkillsPage />}
-          />
-          <Route
-            path="/job-seeker/languages"
-            element={<LanguagesPage />}
-          />
-          <Route
-            path="/job-seeker/resumes"
-            element={<ResumesPage />}
-          />
-          <Route
-            path="/job-seeker/applications"
-            element={<ApplicationsPage />}
-          />
-          <Route
-            path="/job-seeker/saved-jobs"
-            element={<SavedJobsPage />}
-          />
-          <Route
-            path="/job-seeker/applications/:id"
-            element={<ApplicationDetailsPage />}
-          />
+            element={
+              <ProtectedRoute allowedRoles={['JOB_SEEKER', 'BOTH']} />
+            }
+          >
+            <Route
+              path="/job-seeker/dashboard"
+              element={<JobSeekerDashboard />}
+            />
+            <Route
+              path="/job-seeker/profile"
+              element={<JobSeekerProfile />}
+            />
+            <Route
+              path="/job-seeker/education"
+              element={<EducationPage />}
+            />
+            <Route
+              path="/job-seeker/experience"
+              element={<ExperiencePage />}
+            />
+            <Route
+              path="/job-seeker/skills"
+              element={<SkillsPage />}
+            />
+            <Route
+              path="/job-seeker/languages"
+              element={<LanguagesPage />}
+            />
+            <Route
+              path="/job-seeker/resumes"
+              element={<ResumesPage />}
+            />
+            <Route
+              path="/job-seeker/applications"
+              element={<ApplicationsPage />}
+            />
+            <Route
+              path="/job-seeker/saved-jobs"
+              element={<SavedJobsPage />}
+            />
+            <Route
+              path="/job-seeker/applications/:id"
+              element={<ApplicationDetailsPage />}
+            />
+          </Route>
+
+          {/* Employer workspace */}
+          <Route element={<CompanyMemberRoute />}>
+            <Route
+              path="/employer/dashboard"
+              element={<EmployerDashboard />}
+            />
+            <Route
+              path="/employer/company"
+              element={<CompanyPage />}
+            />
+            <Route
+              path="/employer/jobs"
+              element={<EmployerJobsPage />}
+            />
+            <Route
+              path="/employer/jobs/create"
+              element={<JobFormPage />}
+            />
+            <Route
+              path="/employer/jobs/:id/edit"
+              element={<JobFormPage />}
+            />
+            <Route
+              path="/employer/applications"
+              element={<EmployerApplicationsPage />}
+            />
+          </Route>
+
+          {/* Team management */}
+          <Route element={<ProtectedRoute />}>
+            <Route
+              path="/employer/team"
+              element={<TeamPage />}
+            />
+          </Route>
         </Route>
 
-        {/* Employer workspace */}
-        <Route element={<CompanyMemberRoute />}>
-          <Route
-            path="/employer/dashboard"
-            element={<EmployerDashboard />}
-          />
-          <Route
-            path="/employer/company"
-            element={<CompanyPage />}
-          />
-          <Route
-            path="/employer/jobs"
-            element={<EmployerJobsPage />}
-          />
-          <Route
-            path="/employer/applications"
-            element={<EmployerApplicationsPage />}
-          />
-        </Route>
-
-        {/* Team management */}
-        <Route element={<ProtectedRoute />}>
-          <Route
-            path="/employer/team"
-            element={<TeamPage />}
-          />
-        </Route>
-
-        {/* Admin routes */}
+        {/* Admin workspace - Separate admin sidebar */}
         <Route
           element={
             <ProtectedRoute allowedRoles={['ADMIN', 'SUPERUSER']} />
           }
         >
-          <Route
-            path="/admin/dashboard"
-            element={<AdminDashboard />}
-          />
-          <Route
-            path="/admin/companies"
-            element={<AdminCompaniesPage />}
-          />
-          <Route
-            path="/admin/jobs"
-            element={<AdminJobsPage />}
-          />
+          <Route element={<AdminLayout />}>
+            <Route
+              path="/admin/dashboard"
+              element={<AdminDashboard />}
+            />
+            <Route
+              path="/admin/companies"
+              element={<AdminCompaniesPage />}
+            />
+            <Route
+              path="/admin/jobs"
+              element={<AdminJobsPage />}
+            />
+          </Route>
         </Route>
 
         {/* Unknown routes */}

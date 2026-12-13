@@ -9,7 +9,6 @@ import {
   Globe,
   BriefcaseBusiness,
   GraduationCap,
-  ArrowLeft,
   Camera,
   Save,
   Code,
@@ -227,14 +226,6 @@ function ProfilePage() {
 
         {/* Header */}
         <div className="mb-8">
-          <Link
-            to="/job-seeker/dashboard"
-            className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition hover:text-blue-700"
-          >
-            <ArrowLeft size={17} />
-            Back to Dashboard
-          </Link>
-
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
               <h1 className="text-3xl font-bold text-slate-900">
