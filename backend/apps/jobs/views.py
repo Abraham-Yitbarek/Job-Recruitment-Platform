@@ -14,7 +14,6 @@ from .models import (
     Job,
     JobCategory,
     JobReviewHistory,
-    JobSkill,
     SavedJob,
 )
 from .serializers import (
@@ -23,6 +22,43 @@ from .serializers import (
     JobReviewHistorySerializer,
     SavedJobSerializer,
 )
+
+
+def get_visible_jobs_for_user(user):
+    """
+    Return published jobs from verified companies to the public.
+
+    Authenticated active company members can also see all jobs
+    belonging to their companies. Staff can see every job.
+    """
+    queryset = Job.objects.select_related(
+        "company",
+        "category",
+        "created_by",
+        "approved_by",
+    ).prefetch_related(
+        "job_skills__skill",
+    )
+
+    if user.is_authenticated and user.is_staff:
+        return queryset
+
+    public_jobs = Q(
+        status=Job.Status.PUBLISHED,
+        company__verification_status="VERIFIED",
+    )
+
+    if not user.is_authenticated:
+        return queryset.filter(public_jobs)
+
+    company_ids = CompanyMembership.objects.filter(
+        user=user,
+        status=CompanyMembership.Status.ACTIVE,
+    ).values_list("company_id", flat=True)
+
+    return queryset.filter(
+        public_jobs | Q(company_id__in=company_ids)
+    ).distinct()
 
 
 class IsActiveCompanyMember(permissions.BasePermission):
@@ -48,29 +84,15 @@ class JobCategoryListView(generics.ListAPIView):
 
 class JobListCreateView(generics.ListCreateAPIView):
     """
-    Lists published jobs and allows active company members
-    with appropriate roles to create jobs.
+    Lists visible jobs and allows authorized active company
+    members to create job postings.
     """
 
     serializer_class = JobSerializer
     permission_classes = [permissions.IsAuthenticatedOrReadOnly]
 
     def get_queryset(self):
-        queryset = Job.objects.select_related(
-            "company",
-            "category",
-            "created_by",
-        ).prefetch_related(
-            "job_skills__skill",
-        )
-
-        if self.request.user.is_authenticated and self.request.user.is_staff:
-            return queryset
-
-        return queryset.filter(
-            status=Job.Status.PUBLISHED,
-            company__verification_status="VERIFIED",
-        )
+        return get_visible_jobs_for_user(self.request.user)
 
     @transaction.atomic
     def perform_create(self, serializer):
@@ -113,7 +135,7 @@ class JobListCreateView(generics.ListCreateAPIView):
 
 
 class JobDetailView(generics.RetrieveUpdateAPIView):
-    """Retrieves and updates a job posting."""
+    """Retrieves and updates a visible job posting."""
 
     serializer_class = JobSerializer
     permission_classes = [
@@ -121,21 +143,7 @@ class JobDetailView(generics.RetrieveUpdateAPIView):
     ]
 
     def get_queryset(self):
-        queryset = Job.objects.select_related(
-            "company",
-            "category",
-            "created_by",
-        ).prefetch_related(
-            "job_skills__skill",
-        )
-
-        if self.request.user.is_authenticated and self.request.user.is_staff:
-            return queryset
-
-        return queryset.filter(
-            status=Job.Status.PUBLISHED,
-            company__verification_status="VERIFIED",
-        )
+        return get_visible_jobs_for_user(self.request.user)
 
     def update(self, request, *args, **kwargs):
         job = self.get_object()
