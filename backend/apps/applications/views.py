@@ -1,13 +1,13 @@
 
-from datetime import timedelta
-
 from django.core.files.base import ContentFile
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+import os
 
 from rest_framework import generics, permissions
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.response import Response
 
 from apps.companies.models import CompanyMembership
 from apps.jobs.models import Job
@@ -46,13 +46,35 @@ class MyApplicationListCreateView(generics.ListCreateAPIView):
 
     @transaction.atomic
     def perform_create(self, serializer):
-        job = serializer.validated_data.get("job")
+        job_data = serializer.validated_data.get("job")
         resume = serializer.validated_data.get("resume")
 
-        if not job:
+        if not job_data:
             raise ValidationError({
                 "job": "A job posting is required."
             })
+
+        if not resume:
+            raise ValidationError({
+                "resume": "Please select a resume before applying."
+            })
+
+        if resume.user_id != self.request.user.id:
+            raise ValidationError({
+                "resume": "You can only submit your own resume."
+            })
+
+        if not resume.file:
+            raise ValidationError({
+                "resume": "The selected resume has no available file."
+            })
+
+        # Lock the job row so simultaneous applications
+        # for the same job are processed sequentially.
+        job = get_object_or_404(
+            Job.objects.select_for_update().select_related("company"),
+            pk=job_data.pk,
+        )
 
         if job.status != Job.Status.PUBLISHED:
             raise ValidationError({
@@ -72,21 +94,6 @@ class MyApplicationListCreateView(generics.ListCreateAPIView):
                 "job": "The application deadline has passed."
             })
 
-        if resume and resume.user_id != self.request.user.id:
-            raise ValidationError({
-                "resume": "You can only submit your own resume."
-            })
-
-        if not resume:
-            raise ValidationError({
-                "resume": "Please select a resume before applying."
-            })
-
-        if not resume.file:
-            raise ValidationError({
-                "resume": "The selected resume has no available file."
-            })
-
         if JobApplication.objects.filter(
             job=job,
             applicant=self.request.user,
@@ -95,47 +102,76 @@ class MyApplicationListCreateView(generics.ListCreateAPIView):
                 "You have already applied for this job."
             )
 
-        application = serializer.save(
-            applicant=self.request.user,
-            status=JobApplication.Status.SUBMITTED,
-        )
+        try:
+            # Use a savepoint so a database uniqueness conflict
+            # does not break the surrounding transaction.
+            with transaction.atomic():
+                application = serializer.save(
+                    job=job,
+                    applicant=self.request.user,
+                    status=JobApplication.Status.SUBMITTED,
+                )
 
-        # Preserve an independent copy of the submitted resume.
-        resume.file.open("rb")
+        except IntegrityError:
+            raise ValidationError(
+                "You have already applied for this job."
+            )
+
+        snapshot_storage = None
+        snapshot_name = None
 
         try:
-            resume_content = resume.file.read()
-        finally:
-            resume.file.close()
+            # Read and preserve an independent copy of the resume.
+            resume.file.open("rb")
 
-        application.submitted_resume_file.save(
-            resume.original_filename,
-            ContentFile(resume_content),
-            save=False,
-        )
+            try:
+                resume_content = resume.file.read()
+            finally:
+                resume.file.close()
 
-        application.submitted_resume_filename = (
-            resume.original_filename
-        )
+            original_filename = (
+                resume.original_filename
+                or os.path.basename(resume.file.name)
+            )
 
-        application.submitted_resume_type = resume.file_type
+            application.submitted_resume_file.save(
+                original_filename,
+                ContentFile(resume_content),
+                save=False,
+            )
 
-        application.save(
-            update_fields=[
-                "submitted_resume_file",
-                "submitted_resume_filename",
-                "submitted_resume_type",
-                "updated_at",
-            ]
-        )
+            snapshot_storage = (
+                application.submitted_resume_file.storage
+            )
+            snapshot_name = application.submitted_resume_file.name
 
-        ApplicationHistory.objects.create(
-            application=application,
-            previous_status="",
-            new_status=JobApplication.Status.SUBMITTED,
-            changed_by=self.request.user,
-            notes="Application submitted.",
-        )
+            application.submitted_resume_filename = original_filename
+            application.submitted_resume_type = resume.file_type
+
+            application.save(
+                update_fields=[
+                    "submitted_resume_file",
+                    "submitted_resume_filename",
+                    "submitted_resume_type",
+                    "updated_at",
+                ]
+            )
+
+            ApplicationHistory.objects.create(
+                application=application,
+                previous_status="",
+                new_status=JobApplication.Status.SUBMITTED,
+                changed_by=self.request.user,
+                notes="Application submitted.",
+            )
+
+        except Exception:
+            # Database rollback does not automatically remove
+            # files already written to file storage.
+            if snapshot_storage and snapshot_name:
+                snapshot_storage.delete(snapshot_name)
+
+            raise
 
 
 class CompanyApplicationListView(generics.ListAPIView):
@@ -274,6 +310,12 @@ class ApplicationStatusUpdateView(generics.GenericAPIView):
             )
 
         new_status = request.data.get("status")
+        notes = request.data.get("notes", "")
+
+        if not isinstance(notes, str):
+            raise ValidationError({
+                "notes": "Notes must be text."
+            })
 
         valid_statuses = [
             choice[0]
@@ -299,24 +341,21 @@ class ApplicationStatusUpdateView(generics.GenericAPIView):
         previous_status = application.status
 
         application.status = new_status
-        application.save(update_fields=["status", "updated_at"])
+        application.save(
+            update_fields=["status", "updated_at"]
+        )
 
         ApplicationHistory.objects.create(
             application=application,
             previous_status=previous_status,
             new_status=new_status,
             changed_by=request.user,
-            notes=request.data.get("notes", ""),
+            notes=notes,
         )
-
-        return self._response(application)
-
-    def _response(self, application):
-        from rest_framework.response import Response
 
         serializer = JobApplicationSerializer(
             application,
-            context={"request": self.request},
+            context={"request": request},
         )
 
         return Response(serializer.data)
@@ -365,8 +404,6 @@ class ApplicationWithdrawView(generics.GenericAPIView):
             changed_by=request.user,
             notes="Application withdrawn by applicant.",
         )
-
-        from rest_framework.response import Response
 
         return Response({
             "message": "Application withdrawn successfully."
