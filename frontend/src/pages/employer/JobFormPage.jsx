@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
-  ArrowLeft,
   BriefcaseBusiness,
   Building2,
   CalendarDays,
@@ -12,6 +11,13 @@ import {
   Save,
   Send,
   AlertCircle,
+  FileText,
+  Wallet,
+  Clock,
+  Users,
+  Sparkles,
+  ShieldCheck,
+  ArrowLeft,
 } from 'lucide-react'
 
 import jobService from '../../services/jobService'
@@ -74,6 +80,11 @@ const salaryPeriods = [
   ['YEARLY', 'Yearly'],
 ]
 
+const inputClass =
+  'w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 hover:border-blue-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 disabled:cursor-not-allowed disabled:bg-slate-100'
+
+const labelClass = 'mb-2 block text-sm font-semibold text-slate-700'
+
 function getList(data) {
   if (Array.isArray(data)) return data
   if (Array.isArray(data?.results)) return data.results
@@ -116,17 +127,64 @@ function createSlug(value) {
 
 function getDeadlineDate(value) {
   if (!value) return ''
-
   return value.includes('T') ? value.slice(0, 10) : value
 }
 
 function getDeadlineDateTime(value) {
   if (!value) return null
 
-  // Store the selected deadline at the end of that calendar day.
   const date = new Date(`${value}T23:59:59`)
 
   return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
+function SectionHeader({ icon: Icon, title, description, number }) {
+  return (
+    <div className="mb-6 flex items-start gap-4">
+      <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700 ring-1 ring-blue-100">
+        <Icon size={22} strokeWidth={1.9} />
+      </div>
+
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="text-base font-bold tracking-tight text-slate-900 sm:text-lg">
+            {title}
+          </h2>
+
+          {number && (
+            <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-500">
+              {number}
+            </span>
+          )}
+        </div>
+
+        {description && (
+          <p className="mt-1 text-sm leading-6 text-slate-500">
+            {description}
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function Field({ label, required, hint, children, className = '' }) {
+  return (
+    <div className={className}>
+      <label className={labelClass}>
+        {label}
+        {required && <span className="ml-1 text-red-500">*</span>}
+      </label>
+
+      {children}
+
+      {hint && (
+        <p className="mt-2 text-xs leading-relaxed text-slate-500">
+          {hint}
+        </p>
+      )}
+    </div>
+  )
 }
 
 function JobFormPage() {
@@ -168,18 +226,12 @@ function JobFormPage() {
           company: job.company || '',
           category: job.category || '',
           slug: job.slug || '',
-          min_experience_years: String(
-            job.min_experience_years ?? 0
-          ),
-          max_experience_years: String(
-            job.max_experience_years ?? ''
-          ),
+          min_experience_years: String(job.min_experience_years ?? 0),
+          max_experience_years: String(job.max_experience_years ?? ''),
           salary_min: String(job.salary_min ?? ''),
           salary_max: String(job.salary_max ?? ''),
           vacancies: String(job.vacancies ?? 1),
-          application_deadline: getDeadlineDate(
-            job.application_deadline
-          ),
+          application_deadline: getDeadlineDate(job.application_deadline),
         })
       } else {
         const verifiedCompany = companyList.find(
@@ -214,9 +266,10 @@ function JobFormPage() {
   }
 
   const buildPayload = () => {
-    const slug = isEditing && form.slug
-      ? form.slug
-      : `${createSlug(form.title)}-${Date.now().toString(36)}`
+    const slug =
+      isEditing && form.slug
+        ? form.slug
+        : `${createSlug(form.title)}-${Date.now().toString(36)}`
 
     return {
       ...form,
@@ -237,29 +290,12 @@ function JobFormPage() {
   }
 
   const validateForm = () => {
-    if (!form.company) {
-      return 'Please select a company.'
-    }
-
-    if (!form.category) {
-      return 'Please select a job category.'
-    }
-
-    if (!form.title.trim()) {
-      return 'Job title is required.'
-    }
-
-    if (!form.description.trim()) {
-      return 'Job description is required.'
-    }
-
-    if (!form.requirements.trim()) {
-      return 'Job requirements are required.'
-    }
-
-    if (!form.country.trim()) {
-      return 'Country is required.'
-    }
+    if (!form.company) return 'Please select a company.'
+    if (!form.category) return 'Please select a job category.'
+    if (!form.title.trim()) return 'Job title is required.'
+    if (!form.description.trim()) return 'Job description is required.'
+    if (!form.requirements.trim()) return 'Job requirements are required.'
+    if (!form.country.trim()) return 'Country is required.'
 
     if (
       form.max_experience_years &&
@@ -293,7 +329,6 @@ function JobFormPage() {
 
   const handleSubmit = async (event, submitForApproval = false) => {
     event.preventDefault()
-
     setError('')
 
     const validationError = validateForm()
@@ -353,68 +388,139 @@ function JobFormPage() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
-        <Loader2 className="animate-spin text-blue-700" size={34} />
+      <div className="flex min-h-screen items-center justify-center bg-[#f6f8fc]">
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-slate-200 bg-white px-10 py-8 shadow-sm">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50">
+            <Loader2 className="animate-spin text-blue-700" size={30} />
+          </div>
+          <p className="text-sm font-semibold text-slate-700">
+            Loading job form...
+          </p>
+          <p className="text-xs text-slate-400">
+            Preparing your job workspace
+          </p>
+        </div>
       </div>
     )
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <div className="mx-auto max-w-5xl px-5 py-10 sm:px-8">
+    <div className="min-h-screen bg-[#f6f8fc]">
+      <div className="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
 
-        <Link
-          to="/employer/jobs"
-          className="mb-6 inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-blue-700"
-        >
-          <ArrowLeft size={17} />
-          Back to Jobs
-        </Link>
+        {/* Page heading */}
+        <header className="mb-8">
+          <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-blue-100 bg-blue-50 px-3 py-1">
+            <Sparkles size={13} className="text-blue-700" />
+            <span className="text-[11px] font-bold uppercase tracking-wider text-blue-700">
+              Job Workspace
+            </span>
+          </div>
 
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-slate-900">
-            {isEditing ? 'Edit Job Posting' : 'Create New Job'}
-          </h1>
+          <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
+            <div>
+              <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl lg:text-[34px]">
+                {isEditing ? 'Edit Job Posting' : 'Create New Job'}
+              </h1>
 
-          <p className="mt-2 text-sm text-slate-500">
-            Provide the job details below to create your recruitment listing.
-          </p>
-        </div>
+              <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500 sm:text-base">
+                {isEditing
+                  ? 'Update your job details and keep your recruitment listing accurate.'
+                  : 'Create a professional job listing and connect your company with qualified candidates.'}
+              </p>
+            </div>
 
+            <div className="flex items-center gap-2 self-start rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm sm:self-auto">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-50 text-blue-700">
+                <FileText size={16} />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-slate-800">
+                  {isEditing ? 'Editing job' : 'New job draft'}
+                </p>
+                <p className="mt-0.5 text-[10px] text-slate-400">
+                  {isEditing ? 'Update your listing' : 'Create a new listing'}
+                </p>
+              </div>
+            </div>
+          </div>
+        </header>
+
+        {/* Company verification */}
+        {selectedCompany && (
+          <section className="relative mb-7 overflow-hidden rounded-2xl border border-emerald-200 bg-white shadow-sm">
+            <div className="absolute inset-y-0 left-0 w-1 bg-emerald-500" />
+
+            <div className="flex flex-col justify-between gap-4 p-5 pl-6 sm:flex-row sm:items-center sm:p-6 sm:pl-7">
+              <div className="flex items-start gap-4">
+                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700 ring-1 ring-emerald-100">
+                  <ShieldCheck size={23} />
+                </div>
+
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="font-bold text-slate-900">
+                      {selectedCompany.name}
+                    </h2>
+
+                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700 ring-1 ring-emerald-600/20">
+                      <CheckCircle2 size={12} />
+                      Verified
+                    </span>
+                  </div>
+
+                  <p className="mt-1 text-sm leading-5 text-slate-500">
+                    Your company is verified and eligible to submit job postings for approval.
+                  </p>
+                </div>
+              </div>
+
+              <span className="text-xs font-semibold text-emerald-700">
+                Verification: {selectedCompany.verification_status}
+              </span>
+            </div>
+          </section>
+        )}
+
+        {/* Error message */}
         {error && (
-          <div className="mb-6 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-            <AlertCircle size={19} className="mt-0.5 shrink-0" />
-            <p>{error}</p>
+          <div className="mb-7 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 shadow-sm">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-red-600">
+              <AlertCircle size={19} />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-red-800">
+                Unable to complete this action
+              </p>
+              <p className="mt-1 text-sm leading-6 text-red-700">
+                {error}
+              </p>
+            </div>
           </div>
         )}
 
-        <form className="space-y-7">
+        <form className="space-y-6">
 
           {/* Company and category */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-6">
-            <div className="mb-6 flex items-center gap-3">
-              <Building2 className="text-blue-700" size={22} />
-              <h2 className="text-lg font-bold text-slate-900">
-                Company and Job Category
-              </h2>
-            </div>
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:shadow-md sm:p-7">
+            <SectionHeader
+              icon={Building2}
+              title="Company and Job Category"
+              description="Choose the verified company and category for this position."
+              number="01"
+            />
 
             <div className="grid gap-5 sm:grid-cols-2">
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Company *
-                </label>
-
+              <Field label="Company" required>
                 <select
                   name="company"
                   value={form.company}
                   onChange={handleChange}
                   disabled={isEditing}
                   required
-                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm disabled:bg-slate-100"
+                  className={inputClass}
                 >
                   <option value="">Select company</option>
-
                   {companies.map(company => (
                     <option
                       key={company.id}
@@ -430,66 +536,58 @@ function JobFormPage() {
                 </select>
 
                 {selectedCompany && (
-                  <p className="mt-2 text-xs text-slate-500">
-                    Verification: {selectedCompany.verification_status}
+                  <p className="mt-2 flex items-center gap-1.5 text-xs text-emerald-700">
+                    <CheckCircle2 size={13} />
+                    Verified company
                   </p>
                 )}
-              </div>
+              </Field>
 
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Job Category *
-                </label>
-
+              <Field label="Job Category" required>
                 <select
                   name="category"
                   value={form.category || ''}
                   onChange={handleChange}
                   required
-                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"
+                  className={inputClass}
                 >
                   <option value="">Select category</option>
-
                   {categories.map(category => (
                     <option key={category.id} value={category.id}>
                       {category.name}
                     </option>
                   ))}
                 </select>
-              </div>
+              </Field>
             </div>
           </section>
 
           {/* Basic details */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-6">
-            <div className="mb-6 flex items-center gap-3">
-              <BriefcaseBusiness className="text-blue-700" size={22} />
-              <h2 className="text-lg font-bold text-slate-900">
-                Job Information
-              </h2>
-            </div>
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:shadow-md sm:p-7">
+            <SectionHeader
+              icon={FileText}
+              title="Job Information"
+              description="Give candidates a clear understanding of the role and its expectations."
+              number="02"
+            />
 
             <div className="space-y-5">
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Job Title *
-                </label>
-
+              <Field label="Job Title" required>
                 <input
                   name="title"
                   value={form.title}
                   onChange={handleChange}
                   placeholder="e.g. Senior Software Engineer"
                   required
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm"
+                  className={inputClass}
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Job Description *
-                </label>
-
+              <Field
+                label="Job Description"
+                required
+                hint="Explain the purpose of the role and what the successful candidate will do."
+              >
                 <textarea
                   name="description"
                   value={form.description}
@@ -497,30 +595,25 @@ function JobFormPage() {
                   rows={6}
                   required
                   placeholder="Describe the job and your expectations..."
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm"
+                  className={`${inputClass} resize-y`}
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Responsibilities
-                </label>
-
+              <Field
+                label="Responsibilities"
+                hint="List the main duties and responsibilities associated with this position."
+              >
                 <textarea
                   name="responsibilities"
                   value={form.responsibilities}
                   onChange={handleChange}
                   rows={5}
                   placeholder="List the main responsibilities..."
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm"
+                  className={`${inputClass} resize-y`}
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Requirements *
-                </label>
-
+              <Field label="Requirements" required>
                 <textarea
                   name="requirements"
                   value={form.requirements}
@@ -528,184 +621,165 @@ function JobFormPage() {
                   rows={5}
                   required
                   placeholder="List the required qualifications and skills..."
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm"
+                  className={`${inputClass} resize-y`}
                 />
-              </div>
+              </Field>
             </div>
           </section>
 
           {/* Employment details */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-6">
-            <h2 className="mb-6 text-lg font-bold text-slate-900">
-              Employment Details
-            </h2>
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:shadow-md sm:p-7">
+            <SectionHeader
+              icon={Clock}
+              title="Employment Details"
+              description="Define the employment arrangement and experience expected."
+              number="03"
+            />
 
             <div className="grid gap-5 sm:grid-cols-2">
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Employment Type *
-                </label>
-
+              <Field label="Employment Type" required>
                 <select
                   name="employment_type"
                   value={form.employment_type}
                   onChange={handleChange}
                   required
-                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"
+                  className={inputClass}
                 >
                   {employmentTypes.map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
                   ))}
                 </select>
-              </div>
+              </Field>
 
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Experience Level *
-                </label>
-
+              <Field label="Experience Level" required>
                 <select
                   name="experience_level"
                   value={form.experience_level}
                   onChange={handleChange}
                   required
-                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"
+                  className={inputClass}
                 >
                   {experienceLevels.map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
                   ))}
                 </select>
-              </div>
+              </Field>
 
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Minimum Experience (Years)
-                </label>
-
+              <Field label="Minimum Experience (Years)">
                 <input
                   type="number"
                   min="0"
                   name="min_experience_years"
                   value={form.min_experience_years}
                   onChange={handleChange}
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm"
+                  className={inputClass}
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Maximum Experience (Years)
-                </label>
-
+              <Field label="Maximum Experience (Years)">
                 <input
                   type="number"
                   min="0"
                   name="max_experience_years"
                   value={form.max_experience_years}
                   onChange={handleChange}
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm"
+                  placeholder="No maximum"
+                  className={inputClass}
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Number of Vacancies *
-                </label>
-
-                <input
-                  type="number"
-                  min="1"
-                  name="vacancies"
-                  value={form.vacancies}
-                  onChange={handleChange}
-                  required
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm"
-                />
-              </div>
+              <Field label="Number of Vacancies" required>
+                <div className="relative">
+                  <Users
+                    size={17}
+                    className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+                  />
+                  <input
+                    type="number"
+                    min="1"
+                    name="vacancies"
+                    value={form.vacancies}
+                    onChange={handleChange}
+                    required
+                    className={`${inputClass} pl-11`}
+                  />
+                </div>
+              </Field>
             </div>
           </section>
 
           {/* Location */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-6">
-            <div className="mb-6 flex items-center gap-3">
-              <MapPin className="text-blue-700" size={22} />
-              <h2 className="text-lg font-bold text-slate-900">
-                Job Location
-              </h2>
-            </div>
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:shadow-md sm:p-7">
+            <SectionHeader
+              icon={MapPin}
+              title="Job Location"
+              description="Tell candidates where the role is based and how they will work."
+              number="04"
+            />
 
             <div className="grid gap-5 sm:grid-cols-2">
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Workplace Type
-                </label>
-
+              <Field label="Workplace Type">
                 <select
                   name="location_type"
                   value={form.location_type}
                   onChange={handleChange}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"
+                  className={inputClass}
                 >
                   {locationTypes.map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
                   ))}
                 </select>
-              </div>
+              </Field>
 
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Country *
-                </label>
-
+              <Field label="Country" required>
                 <input
                   name="country"
                   value={form.country}
                   onChange={handleChange}
                   required
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm"
+                  className={inputClass}
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Region
-                </label>
-
+              <Field label="Region">
                 <input
                   name="region"
                   value={form.region}
                   onChange={handleChange}
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm"
+                  placeholder="e.g. Oromia"
+                  className={inputClass}
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  City
-                </label>
-
+              <Field label="City">
                 <input
                   name="city"
                   value={form.city}
                   onChange={handleChange}
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm"
+                  placeholder="e.g. Addis Ababa"
+                  className={inputClass}
                 />
-              </div>
+              </Field>
             </div>
           </section>
 
           {/* Salary */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-6">
-            <h2 className="mb-6 text-lg font-bold text-slate-900">
-              Salary Information
-            </h2>
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:shadow-md sm:p-7">
+            <SectionHeader
+              icon={Wallet}
+              title="Salary Information"
+              description="Set the compensation range and decide whether it is visible to candidates."
+              number="05"
+            />
 
             <div className="grid gap-5 sm:grid-cols-2">
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Minimum Salary
-                </label>
-
+              <Field label="Minimum Salary">
                 <input
                   type="number"
                   min="0"
@@ -713,15 +787,12 @@ function JobFormPage() {
                   name="salary_min"
                   value={form.salary_min}
                   onChange={handleChange}
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm"
+                  placeholder="e.g. 15000"
+                  className={inputClass}
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Maximum Salary
-                </label>
-
+              <Field label="Maximum Salary">
                 <input
                   type="number"
                   min="0"
@@ -729,114 +800,148 @@ function JobFormPage() {
                   name="salary_max"
                   value={form.salary_max}
                   onChange={handleChange}
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm"
+                  placeholder="e.g. 25000"
+                  className={inputClass}
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Currency
-                </label>
-
+              <Field label="Currency">
                 <input
                   name="salary_currency"
                   value={form.salary_currency}
                   onChange={handleChange}
                   maxLength={3}
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm"
+                  placeholder="ETB"
+                  className={inputClass}
                 />
-              </div>
+              </Field>
 
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Salary Period
-                </label>
-
+              <Field label="Salary Period">
                 <select
                   name="salary_period"
                   value={form.salary_period}
                   onChange={handleChange}
-                  className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"
+                  className={inputClass}
                 >
                   {salaryPeriods.map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
                   ))}
                 </select>
-              </div>
+              </Field>
 
-              <label className="flex items-center gap-3 text-sm text-slate-700 sm:col-span-2">
+              <label className="group flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-4 transition hover:border-blue-200 hover:bg-blue-50/50 sm:col-span-2">
                 <input
                   type="checkbox"
                   name="show_salary"
                   checked={form.show_salary}
                   onChange={handleChange}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-700"
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-500"
                 />
-                Display salary information publicly
+                <span>
+                  <span className="block text-sm font-semibold text-slate-800">
+                    Display salary information publicly
+                  </span>
+                  <span className="mt-1 block text-xs leading-5 text-slate-500">
+                    Allow candidates to see the salary range on your job listing.
+                  </span>
+                </span>
               </label>
             </div>
           </section>
 
-          {/* Application deadline */}
-          <section className="rounded-2xl border border-slate-200 bg-white p-6">
-            <div className="mb-5 flex items-center gap-3">
-              <CalendarDays className="text-blue-700" size={22} />
-              <h2 className="text-lg font-bold text-slate-900">
-                Application Deadline
-              </h2>
-            </div>
-
-            <input
-              type="date"
-              name="application_deadline"
-              value={form.application_deadline}
-              onChange={handleChange}
-              min={new Date().toISOString().split('T')[0]}
-              className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm sm:max-w-sm"
+          {/* Deadline */}
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm transition hover:shadow-md sm:p-7">
+            <SectionHeader
+              icon={CalendarDays}
+              title="Application Deadline"
+              description="Set the final date candidates can submit their applications."
+              number="06"
             />
+
+            <Field
+              label="Last Date to Apply"
+              hint="Applications will be accepted until the end of the selected date."
+            >
+              <input
+                type="date"
+                name="application_deadline"
+                value={form.application_deadline}
+                onChange={handleChange}
+                min={new Date().toISOString().split('T')[0]}
+                className={`${inputClass} sm:max-w-sm`}
+              />
+            </Field>
           </section>
 
-          {/* Actions */}
-          <div className="flex flex-col-reverse justify-end gap-3 sm:flex-row">
-            <Link
-              to="/employer/jobs"
-              className="rounded-xl border border-slate-200 bg-white px-6 py-3 text-center text-sm font-semibold text-slate-700 hover:bg-slate-50"
-            >
-              Cancel
-            </Link>
+          {/* Form actions */}
+          <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+            <div className="p-5 sm:p-7">
+              <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+                    <BriefcaseBusiness size={21} />
+                  </div>
 
-            <button
-              type="button"
-              disabled={saving}
-              onClick={event => handleSubmit(event, false)}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-6 py-3 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-60"
-            >
-              {saving ? (
-                <Loader2 size={17} className="animate-spin" />
-              ) : (
-                <Save size={17} />
-              )}
-              Save Draft
-            </button>
+                  <div>
+                    <h3 className="font-bold text-slate-900">
+                      Ready to save your job?
+                    </h3>
+                    <p className="mt-1 max-w-md text-sm leading-6 text-slate-500">
+                      Save it as a draft and continue later, or submit it for administrator approval.
+                    </p>
+                  </div>
+                </div>
 
-            <button
-              type="button"
-              disabled={
-                saving ||
-                selectedCompany?.verification_status !== 'VERIFIED'
-              }
-              onClick={event => handleSubmit(event, true)}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-6 py-3 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {saving ? (
-                <Loader2 size={17} className="animate-spin" />
-              ) : (
-                <Send size={17} />
-              )}
-              Submit for Approval
-            </button>
-          </div>
+                <div className="flex flex-col-reverse gap-3 sm:flex-row sm:flex-wrap">
+                  <Link
+                    to="/employer/jobs"
+                    className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+                  >
+                    <ArrowLeft size={16} />
+                    Cancel
+                  </Link>
 
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={event => handleSubmit(event, false)}
+                    className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-5 text-sm font-semibold text-blue-700 transition hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {saving ? (
+                      <Loader2 size={17} className="animate-spin" />
+                    ) : (
+                      <Save size={17} />
+                    )}
+                    Save Draft
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={
+                      saving ||
+                      selectedCompany?.verification_status !== 'VERIFIED'
+                    }
+                    onClick={event => handleSubmit(event, true)}
+                    className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-blue-700 px-5 text-sm font-semibold text-white shadow-sm transition hover:-translate-y-0.5 hover:bg-blue-800 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {saving ? (
+                      <Loader2 size={17} className="animate-spin" />
+                    ) : (
+                      <Send size={17} />
+                    )}
+                    Submit for Approval
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3 text-xs text-slate-400 sm:flex-row sm:items-center sm:justify-between sm:px-7">
+              <span>HireHub Employer Workspace</span>
+              <span>Fields marked with * are required.</span>
+            </div>
+          </section>
         </form>
       </div>
     </div>

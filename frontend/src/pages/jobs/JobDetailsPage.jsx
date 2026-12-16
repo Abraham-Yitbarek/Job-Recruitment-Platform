@@ -2,7 +2,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
-  ArrowLeft,
   MapPin,
   BriefcaseBusiness,
   Clock,
@@ -391,15 +390,7 @@ function JobDetailsPage() {
     return (
       <div className="min-h-screen bg-slate-50 px-6 py-12">
         <div className="mx-auto max-w-3xl">
-          <Link
-            to="/jobs"
-            className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 hover:text-blue-700"
-          >
-            <ArrowLeft size={17} />
-            Back to jobs
-          </Link>
-
-          <div className="mt-8 rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center">
+          <div className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center">
             <BriefcaseBusiness
               size={40}
               className="mx-auto text-slate-300"
@@ -431,17 +422,6 @@ function JobDetailsPage() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-      {/* Back navigation */}
-      <div className="mx-auto max-w-7xl px-6 pt-8">
-        <Link
-          to="/jobs"
-          className="inline-flex items-center gap-2 text-sm font-medium text-slate-500 transition hover:text-blue-700"
-        >
-          <ArrowLeft size={17} />
-          Back to jobs
-        </Link>
-      </div>
-
       <div className="mx-auto grid max-w-7xl gap-8 px-6 py-8 lg:grid-cols-[1fr_340px]">
         {/* Main job content */}
         <main>
