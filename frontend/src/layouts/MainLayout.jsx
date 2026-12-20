@@ -104,7 +104,6 @@ function MainLayout() {
 
   const isEmployer = role === 'EMPLOYER'
 
-  // Identify the currently authenticated account.
   const notificationUserKey = user?.id || user?.email || ''
 
   const getDashboardPath = () => {
@@ -123,7 +122,6 @@ function MainLayout() {
     (item) => !item.is_read
   ).length
 
-  // Fetch notifications from the backend.
   const loadNotifications = useCallback(async () => {
     if (!isAuthenticated || !notificationUserKey) {
       setNotifications([])
@@ -149,7 +147,6 @@ function MainLayout() {
     }
   }, [isAuthenticated, notificationUserKey])
 
-  // Load notifications when the authenticated account changes.
   useEffect(() => {
     if (isAuthenticated && notificationUserKey) {
       setNotifications([])
@@ -160,7 +157,6 @@ function MainLayout() {
     }
   }, [isAuthenticated, notificationUserKey, loadNotifications])
 
-  // Automatically refresh notifications every 30 seconds.
   useEffect(() => {
     if (!isAuthenticated || !notificationUserKey) return
 
@@ -175,7 +171,6 @@ function MainLayout() {
       30000
     )
 
-    // Refresh when the user returns to the browser tab.
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         loadNotifications()
@@ -202,7 +197,6 @@ function MainLayout() {
     loadNotifications,
   ])
 
-  // Open the dropdown and refresh its contents.
   const handleNotificationToggle = () => {
     const willOpen = !notificationsOpen
     setNotificationsOpen(willOpen)
@@ -212,7 +206,6 @@ function MainLayout() {
     }
   }
 
-  // Mark all notifications as read.
   const markAllNotificationsRead = async () => {
     try {
       await api.post('/notifications/mark-all-read/')
@@ -232,7 +225,6 @@ function MainLayout() {
     }
   }
 
-  // Mark one notification as read and navigate to its destination.
   const markNotificationRead = async (notification) => {
     if (!notification.is_read) {
       try {
@@ -264,7 +256,6 @@ function MainLayout() {
     }
   }
 
-  // Close menus when clicking outside or pressing Escape.
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (menuRef.current && !menuRef.current.contains(event.target)) {
@@ -296,7 +287,6 @@ function MainLayout() {
     }
   }, [])
 
-  // Log out the current account.
   const handleLogout = async () => {
     const refreshToken = localStorage.getItem('refresh_token')
 
@@ -338,7 +328,6 @@ function MainLayout() {
   if (isAdmin) {
     return (
       <div className="min-h-screen bg-slate-50">
-        {/* Desktop Admin Sidebar */}
         <aside className="fixed left-0 top-0 z-40 hidden h-screen w-64 flex-col border-r border-slate-200 bg-white p-6 lg:flex">
           <div className="mb-10 flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
@@ -389,7 +378,6 @@ function MainLayout() {
           </div>
         </aside>
 
-        {/* Mobile and Tablet Admin Navigation */}
         <div className="sticky top-0 z-50 border-b border-slate-200 bg-white lg:hidden">
           <div className="flex items-center justify-between px-4 py-3">
             <div className="flex items-center gap-3">
@@ -469,10 +457,8 @@ function MainLayout() {
   // PUBLIC, JOB SEEKER AND EMPLOYER LAYOUT
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
-      {/* HEADER */}
       <header className="sticky top-0 z-50 border-b border-slate-200 bg-white">
         <div className="mx-auto flex h-[72px] max-w-7xl items-center justify-between px-5 sm:px-6 lg:px-8">
-          {/* Logo */}
           <Link to="/" className="group flex items-center gap-2.5">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white transition group-hover:bg-blue-700">
               <BriefcaseBusiness size={21} />
@@ -483,9 +469,7 @@ function MainLayout() {
             </span>
           </Link>
 
-          {/* Navbar Actions */}
           <div className="flex items-center gap-3">
-            {/* Notifications */}
             {isAuthenticated && (
               <div className="relative" ref={notificationRef}>
                 <button
@@ -506,7 +490,6 @@ function MainLayout() {
 
                 {notificationsOpen && (
                   <div className="absolute right-0 top-full z-[70] mt-3 w-[min(360px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:w-96">
-                    {/* Dropdown Header */}
                     <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
                       <div>
                         <h3 className="text-sm font-bold text-slate-900">
@@ -527,7 +510,6 @@ function MainLayout() {
                       </button>
                     </div>
 
-                    {/* Notification Actions */}
                     {unreadCount > 0 && (
                       <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-5 py-2.5">
                         <span className="text-xs font-medium text-slate-500">
@@ -546,7 +528,6 @@ function MainLayout() {
                       </div>
                     )}
 
-                    {/* Notification List */}
                     <div className="max-h-[360px] overflow-y-auto">
                       {notificationsLoading ? (
                         <div className="px-5 py-12 text-center">
@@ -627,7 +608,6 @@ function MainLayout() {
                       )}
                     </div>
 
-                    {/* Dropdown Footer */}
                     <div className="border-t border-slate-100 bg-slate-50/70 px-5 py-3">
                       <p className="text-center text-xs text-slate-400">
                         HireHub notifications
@@ -638,7 +618,6 @@ function MainLayout() {
               </div>
             )}
 
-            {/* Profile Dropdown */}
             <div className="relative" ref={menuRef}>
               <button
                 type="button"
@@ -662,10 +641,8 @@ function MainLayout() {
                 />
               </button>
 
-              {/* Floating Dropdown */}
               {isMenuOpen && (
                 <div className="absolute right-0 top-full z-[60] mt-3 w-72 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
-                  {/* Account Information */}
                   {isAuthenticated && (
                     <div className="border-b border-slate-100 px-4 py-4">
                       <div className="flex items-center gap-3">
@@ -686,7 +663,6 @@ function MainLayout() {
                     </div>
                   )}
 
-                  {/* Main Navigation */}
                   <div className="p-2">
                     <p className="px-3 pb-2 pt-1 text-xs font-semibold uppercase tracking-wider text-slate-400">
                       Navigation
@@ -702,17 +678,19 @@ function MainLayout() {
                       Home
                     </NavLink>
 
-                    <NavLink
-                      to="/jobs"
-                      onClick={closeMenu}
-                      className={menuLinkClass}
-                    >
-                      <Search size={18} />
-                      Find Jobs
-                    </NavLink>
+                    {/* Find Jobs is only visible to authenticated job seekers. */}
+                    {isAuthenticated && !isEmployer && (
+                      <NavLink
+                        to="/jobs"
+                        onClick={closeMenu}
+                        className={menuLinkClass}
+                      >
+                        <Search size={18} />
+                        Find Jobs
+                      </NavLink>
+                    )}
                   </div>
 
-                  {/* Account Links */}
                   <div className="border-t border-slate-100 p-2">
                     {isAuthenticated ? (
                       <>
@@ -798,7 +776,6 @@ function MainLayout() {
                     )}
                   </div>
 
-                  {/* Logout */}
                   {isAuthenticated && (
                     <div className="border-t border-slate-100 p-2">
                       <button
@@ -818,12 +795,10 @@ function MainLayout() {
         </div>
       </header>
 
-      {/* MAIN CONTENT */}
       <main className="min-w-0 flex-1">
         <Outlet />
       </main>
 
-      {/* FOOTER */}
       <footer className="mt-auto border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-col gap-5 px-5 py-8 sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
           <Link to="/" className="flex items-center gap-2">
