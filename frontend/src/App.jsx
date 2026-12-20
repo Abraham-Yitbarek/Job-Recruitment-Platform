@@ -1,4 +1,4 @@
-
+import useAuthStore from './store/authStore'
 import { Navigate, Route, Routes } from 'react-router-dom'
 
 // Public pages
@@ -42,7 +42,6 @@ import AdminJobsPage from './pages/admin/JobsPage'
 // Layouts
 import MainLayout from './layouts/MainLayout'
 import AuthLayout from './layouts/AuthLayout'
-import AdminLayout from './layouts/AdminLayout'
 
 // Route protection
 import ProtectedRoute from './routes/ProtectedRoute'
@@ -50,6 +49,32 @@ import CompanyMemberRoute from './routes/CompanyMemberRoute'
 
 // Authentication initialization
 import AuthInitializer from './components/common/AuthInitializer'
+
+function HomeRoute() {
+  const user = useAuthStore((state) => state.user)
+  const isLoading = useAuthStore((state) => state.isLoading)
+
+  if (isLoading) {
+    return null
+  }
+
+  const role = String(user?.user_type || user?.role || '')
+    .trim()
+    .toUpperCase()
+
+  const isAdmin = Boolean(
+    user?.is_staff ||
+    user?.is_superuser ||
+    role === 'ADMIN' ||
+    role === 'SUPERUSER'
+  )
+
+  if (isAdmin) {
+    return <Navigate to="/admin/dashboard" replace />
+  }
+
+  return <HomePage />
+}
 
 function App() {
   return (
@@ -70,10 +95,10 @@ function App() {
           />
         </Route>
 
-        {/* Public, Job Seeker and Employer pages */}
+        {/* Shared Main Layout */}
         <Route element={<MainLayout />}>
           {/* Public pages */}
-          <Route path="/" element={<HomePage />} />
+          <Route path="/" element={<HomeRoute />} />
           <Route path="/jobs" element={<JobsPage />} />
           <Route path="/jobs/:id" element={<JobDetailsPage />} />
 
@@ -160,15 +185,13 @@ function App() {
               element={<TeamPage />}
             />
           </Route>
-        </Route>
 
-        {/* Admin workspace - Separate admin sidebar */}
-        <Route
-          element={
-            <ProtectedRoute allowedRoles={['ADMIN', 'SUPERUSER']} />
-          }
-        >
-          <Route element={<AdminLayout />}>
+          {/* Admin workspace */}
+          <Route
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN', 'SUPERUSER']} />
+            }
+          >
             <Route
               path="/admin/dashboard"
               element={<AdminDashboard />}

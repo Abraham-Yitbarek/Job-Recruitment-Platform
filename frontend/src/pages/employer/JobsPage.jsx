@@ -1,3 +1,4 @@
+
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import {
@@ -631,6 +632,14 @@ function JobsPage() {
               <div className="divide-y divide-slate-100">
                 {filteredJobs.map(job => {
                   const canSubmit = ['DRAFT', 'REJECTED'].includes(job.status)
+
+                  const canEdit = [
+                    'DRAFT',
+                    'REJECTED',
+                    'APPROVED',
+                    'PUBLISHED',
+                  ].includes(job.status)
+
                   const isSubmitting = submittingId === job.id
                   const published = job.status === 'PUBLISHED'
 
@@ -719,6 +728,13 @@ function JobsPage() {
                               Approved and awaiting publication
                             </div>
                           )}
+
+                          {job.status === 'PUBLISHED' && (
+                            <div className="mt-4 inline-flex items-center gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700">
+                              <CheckCircle2 size={14} />
+                              Editing this job will require administrator reapproval.
+                            </div>
+                          )}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4 xl:border-0 xl:pt-0">
@@ -749,7 +765,7 @@ function JobsPage() {
                             <span className="hidden sm:inline">View</span>
                           </Link>
 
-                          {canSubmit && (
+                          {canEdit && (
                             <Link
                               to={`/employer/jobs/${job.id}/edit`}
                               title="Edit job"

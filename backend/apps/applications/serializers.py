@@ -13,6 +13,8 @@ class JobApplicationSerializer(serializers.ModelSerializer):
         read_only=True,
     )
 
+    applicant_name = serializers.SerializerMethodField()
+
     job_title = serializers.CharField(
         source="job.title",
         read_only=True,
@@ -45,6 +47,14 @@ class JobApplicationSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
+
+    def get_applicant_name(self, obj):
+        first_name = (obj.applicant.first_name or "").strip()
+        last_name = (obj.applicant.last_name or "").strip()
+
+        full_name = f"{first_name} {last_name}".strip()
+
+        return full_name or obj.applicant.email
 
     def validate_job(self, value):
         if value.status != value.Status.PUBLISHED:

@@ -1,5 +1,5 @@
 
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useCallback } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   BriefcaseBusiness,
@@ -17,39 +17,70 @@ import {
   BellRing,
   Check,
   X,
+  Building2,
+  ShieldCheck,
+  Menu,
 } from 'lucide-react'
 
 import api from '../services/api'
 import useAuthStore from '../store/authStore'
 
-const initialNotifications = [
+const adminNavigation = [
   {
-    id: 1,
-    title: 'New application received',
-    description: 'Abebe Kebede applied for Senior Frontend Developer.',
-    time: '2h ago',
-    unread: true,
+    label: 'Dashboard',
+    path: '/admin/dashboard',
+    icon: LayoutDashboard,
   },
   {
-    id: 2,
-    title: 'Job listing under review',
-    description: 'Backend Developer is awaiting admin approval.',
-    time: '1d ago',
-    unread: true,
+    label: 'Companies',
+    path: '/admin/companies',
+    icon: Building2,
   },
   {
-    id: 3,
-    title: 'Interview confirmed',
-    description: 'Sara Mekonnen accepted Thursday at 10:00 AM.',
-    time: '2d ago',
-    unread: false,
+    label: 'Jobs',
+    path: '/admin/jobs',
+    icon: BriefcaseBusiness,
   },
 ]
+
+function getList(response) {
+  if (Array.isArray(response)) return response
+  if (Array.isArray(response?.results)) return response.results
+  if (Array.isArray(response?.data)) return response.data
+  if (Array.isArray(response?.data?.results)) return response.data.results
+  return []
+}
+
+function formatNotificationTime(dateString) {
+  if (!dateString) return ''
+
+  const date = new Date(dateString)
+
+  if (Number.isNaN(date.getTime())) return ''
+
+  const seconds = Math.floor((Date.now() - date.getTime()) / 1000)
+
+  if (seconds < 60) return 'Just now'
+
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes}m ago`
+
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h ago`
+
+  const days = Math.floor(hours / 24)
+  if (days < 7) return `${days}d ago`
+
+  return date.toLocaleDateString()
+}
 
 function MainLayout() {
   const [isMenuOpen, setIsMenuOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
-  const [notifications, setNotifications] = useState(initialNotifications)
+  const [notifications, setNotifications] = useState([])
+  const [notificationsLoading, setNotificationsLoading] = useState(false)
+  const [notificationsError, setNotificationsError] = useState('')
+  const [mobileAdminMenuOpen, setMobileAdminMenuOpen] = useState(false)
 
   const menuRef = useRef(null)
   const notificationRef = useRef(null)
@@ -60,39 +91,180 @@ function MainLayout() {
   const isAuthenticated = useAuthStore((state) => state.isAuthenticated)
   const logout = useAuthStore((state) => state.logout)
 
+  const role = String(user?.user_type || user?.role || '')
+    .trim()
+    .toUpperCase()
+
+  const isAdmin = Boolean(
+    user?.is_staff ||
+    user?.is_superuser ||
+    role === 'ADMIN' ||
+    role === 'SUPERUSER'
+  )
+
+  const isEmployer = role === 'EMPLOYER'
+
+  // Identify the currently authenticated account.
+  const notificationUserKey = user?.id || user?.email || ''
+
   const getDashboardPath = () => {
-    if (user?.is_staff || user?.is_superuser) {
-      return '/admin/dashboard'
-    }
-
-    const role = (user?.user_type || user?.role || '').toUpperCase()
-
-    if (role === 'EMPLOYER') {
-      return '/employer/dashboard'
-    }
-
+    if (isAdmin) return '/admin/dashboard'
+    if (isEmployer) return '/employer/dashboard'
     return '/job-seeker/dashboard'
   }
 
+  const dashboardPath = getDashboardPath()
+
   const closeMenu = () => setIsMenuOpen(false)
   const closeNotifications = () => setNotificationsOpen(false)
+  const closeAdminMenu = () => setMobileAdminMenuOpen(false)
 
-  const unreadCount = notifications.filter((item) => item.unread).length
+  const unreadCount = notifications.filter(
+    (item) => !item.is_read
+  ).length
 
-  const markAllNotificationsRead = () => {
-    setNotifications((previous) =>
-      previous.map((item) => ({ ...item, unread: false }))
-    )
-  }
+  // Fetch notifications from the backend.
+  const loadNotifications = useCallback(async () => {
+    if (!isAuthenticated || !notificationUserKey) {
+      setNotifications([])
+      setNotificationsError('')
+      return
+    }
 
-  const markNotificationRead = (id) => {
-    setNotifications((previous) =>
-      previous.map((item) =>
-        item.id === id ? { ...item, unread: false } : item
+    setNotificationsLoading(true)
+    setNotificationsError('')
+
+    try {
+      const response = await api.get('/notifications/')
+      setNotifications(getList(response.data))
+    } catch (error) {
+      console.error('Failed to load notifications:', error)
+
+      setNotificationsError(
+        error.response?.data?.detail ||
+        'Unable to load notifications. Please try again.'
       )
+    } finally {
+      setNotificationsLoading(false)
+    }
+  }, [isAuthenticated, notificationUserKey])
+
+  // Load notifications when the authenticated account changes.
+  useEffect(() => {
+    if (isAuthenticated && notificationUserKey) {
+      setNotifications([])
+      loadNotifications()
+    } else {
+      setNotifications([])
+      setNotificationsError('')
+    }
+  }, [isAuthenticated, notificationUserKey, loadNotifications])
+
+  // Automatically refresh notifications every 30 seconds.
+  useEffect(() => {
+    if (!isAuthenticated || !notificationUserKey) return
+
+    const refreshNotifications = () => {
+      if (document.visibilityState === 'visible') {
+        loadNotifications()
+      }
+    }
+
+    const intervalId = window.setInterval(
+      refreshNotifications,
+      30000
     )
+
+    // Refresh when the user returns to the browser tab.
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        loadNotifications()
+      }
+    }
+
+    window.addEventListener('focus', refreshNotifications)
+    document.addEventListener(
+      'visibilitychange',
+      handleVisibilityChange
+    )
+
+    return () => {
+      window.clearInterval(intervalId)
+      window.removeEventListener('focus', refreshNotifications)
+      document.removeEventListener(
+        'visibilitychange',
+        handleVisibilityChange
+      )
+    }
+  }, [
+    isAuthenticated,
+    notificationUserKey,
+    loadNotifications,
+  ])
+
+  // Open the dropdown and refresh its contents.
+  const handleNotificationToggle = () => {
+    const willOpen = !notificationsOpen
+    setNotificationsOpen(willOpen)
+
+    if (willOpen) {
+      loadNotifications()
+    }
   }
 
+  // Mark all notifications as read.
+  const markAllNotificationsRead = async () => {
+    try {
+      await api.post('/notifications/mark-all-read/')
+
+      setNotifications((previous) =>
+        previous.map((item) => ({
+          ...item,
+          is_read: true,
+        }))
+      )
+    } catch (error) {
+      console.error('Failed to mark notifications as read:', error)
+
+      setNotificationsError(
+        'Unable to mark notifications as read. Please try again.'
+      )
+    }
+  }
+
+  // Mark one notification as read and navigate to its destination.
+  const markNotificationRead = async (notification) => {
+    if (!notification.is_read) {
+      try {
+        await api.post(
+          `/notifications/${notification.id}/mark-read/`
+        )
+
+        setNotifications((previous) =>
+          previous.map((item) =>
+            item.id === notification.id
+              ? { ...item, is_read: true }
+              : item
+          )
+        )
+      } catch (error) {
+        console.error('Failed to mark notification as read:', error)
+
+        setNotificationsError(
+          'Unable to update this notification. Please try again.'
+        )
+        return
+      }
+    }
+
+    closeNotifications()
+
+    if (notification.action_url) {
+      navigate(notification.action_url)
+    }
+  }
+
+  // Close menus when clicking outside or pressing Escape.
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (menuRef.current && !menuRef.current.contains(event.target)) {
@@ -111,6 +283,7 @@ function MainLayout() {
       if (event.key === 'Escape') {
         setIsMenuOpen(false)
         setNotificationsOpen(false)
+        setMobileAdminMenuOpen(false)
       }
     }
 
@@ -123,6 +296,7 @@ function MainLayout() {
     }
   }, [])
 
+  // Log out the current account.
   const handleLogout = async () => {
     const refreshToken = localStorage.getItem('refresh_token')
 
@@ -135,21 +309,16 @@ function MainLayout() {
     } catch (error) {
       console.error('Server logout failed:', error)
     } finally {
+      setNotifications([])
       logout()
       closeMenu()
       closeNotifications()
+      closeAdminMenu()
       navigate('/', { replace: true })
     }
   }
 
   const displayName = user?.first_name || user?.email || 'My Account'
-
-  const role = (user?.user_type || user?.role || '').toUpperCase()
-
-  const isAdmin = user?.is_staff || user?.is_superuser
-  const isEmployer = role === 'EMPLOYER'
-
-  const dashboardPath = getDashboardPath()
 
   const menuLinkClass = ({ isActive }) =>
     `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
@@ -158,6 +327,146 @@ function MainLayout() {
         : 'text-slate-700 hover:bg-slate-50 hover:text-slate-950'
     }`
 
+  const adminLinkClass = ({ isActive }) =>
+    `flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium transition ${
+      isActive
+        ? 'bg-blue-50 text-blue-700'
+        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+    }`
+
+  // ADMIN LAYOUT
+  if (isAdmin) {
+    return (
+      <div className="min-h-screen bg-slate-50">
+        {/* Desktop Admin Sidebar */}
+        <aside className="fixed left-0 top-0 z-40 hidden h-screen w-64 flex-col border-r border-slate-200 bg-white p-6 lg:flex">
+          <div className="mb-10 flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-900 text-white">
+              <ShieldCheck size={21} />
+            </div>
+
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Administration
+              </h2>
+              <p className="text-xs text-slate-400">
+                HireHub Management
+              </p>
+            </div>
+          </div>
+
+          <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Main Menu
+          </p>
+
+          <nav className="flex flex-1 flex-col gap-2">
+            {adminNavigation.map((item) => {
+              const Icon = item.icon
+
+              return (
+                <NavLink
+                  key={item.path}
+                  to={item.path}
+                  end
+                  className={adminLinkClass}
+                >
+                  <Icon size={19} />
+                  <span>{item.label}</span>
+                </NavLink>
+              )
+            })}
+          </nav>
+
+          <div className="border-t border-slate-100 pt-5">
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-red-600 transition hover:bg-red-50"
+            >
+              <LogOut size={19} />
+              <span>Log Out</span>
+            </button>
+          </div>
+        </aside>
+
+        {/* Mobile and Tablet Admin Navigation */}
+        <div className="sticky top-0 z-50 border-b border-slate-200 bg-white lg:hidden">
+          <div className="flex items-center justify-between px-4 py-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-900 text-white">
+                <ShieldCheck size={19} />
+              </div>
+
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">
+                  Administration
+                </h2>
+                <p className="text-xs text-slate-400">
+                  HireHub Management
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() =>
+                setMobileAdminMenuOpen((previous) => !previous)
+              }
+              className="flex items-center justify-center rounded-lg border border-slate-200 p-2 text-slate-700 transition hover:bg-slate-50"
+              aria-label="Toggle admin navigation"
+              aria-expanded={mobileAdminMenuOpen}
+            >
+              {mobileAdminMenuOpen ? (
+                <X size={23} />
+              ) : (
+                <Menu size={23} />
+              )}
+            </button>
+          </div>
+
+          {mobileAdminMenuOpen && (
+            <div className="absolute right-4 top-full z-50 mt-2 w-64 rounded-xl border border-slate-200 bg-white p-4 shadow-xl">
+              <nav className="flex flex-col gap-2">
+                {adminNavigation.map((item) => {
+                  const Icon = item.icon
+
+                  return (
+                    <NavLink
+                      key={item.path}
+                      to={item.path}
+                      end
+                      onClick={closeAdminMenu}
+                      className={adminLinkClass}
+                    >
+                      <Icon size={19} />
+                      <span>{item.label}</span>
+                    </NavLink>
+                  )
+                })}
+              </nav>
+
+              <div className="mt-3 border-t border-slate-100 pt-3">
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-red-600 transition hover:bg-red-50"
+                >
+                  <LogOut size={19} />
+                  <span>Log Out</span>
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <main className="min-h-screen min-w-0 lg:ml-64">
+          <Outlet />
+        </main>
+      </div>
+    )
+  }
+
+  // PUBLIC, JOB SEEKER AND EMPLOYER LAYOUT
   return (
     <div className="flex min-h-screen flex-col bg-slate-50">
       {/* HEADER */}
@@ -177,13 +486,11 @@ function MainLayout() {
           {/* Navbar Actions */}
           <div className="flex items-center gap-3">
             {/* Notifications */}
-            {isAuthenticated && !isAdmin && (
+            {isAuthenticated && (
               <div className="relative" ref={notificationRef}>
                 <button
                   type="button"
-                  onClick={() =>
-                    setNotificationsOpen((previous) => !previous)
-                  }
+                  onClick={handleNotificationToggle}
                   aria-label={`Notifications${unreadCount > 0 ? `, ${unreadCount} unread` : ''}`}
                   aria-expanded={notificationsOpen}
                   className="relative flex h-11 w-11 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
@@ -241,19 +548,40 @@ function MainLayout() {
 
                     {/* Notification List */}
                     <div className="max-h-[360px] overflow-y-auto">
-                      {notifications.length > 0 ? (
+                      {notificationsLoading ? (
+                        <div className="px-5 py-12 text-center">
+                          <div className="mx-auto h-6 w-6 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
+                          <p className="mt-3 text-xs text-slate-500">
+                            Loading notifications...
+                          </p>
+                        </div>
+                      ) : notificationsError ? (
+                        <div className="px-5 py-8 text-center">
+                          <p className="text-sm text-red-600">
+                            {notificationsError}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={loadNotifications}
+                            className="mt-3 text-xs font-semibold text-blue-700 hover:text-blue-800"
+                          >
+                            Try again
+                          </button>
+                        </div>
+                      ) : notifications.length > 0 ? (
                         notifications.map((item) => (
                           <button
                             key={item.id}
                             type="button"
-                            onClick={() => markNotificationRead(item.id)}
+                            onClick={() => markNotificationRead(item)}
                             className={`flex w-full gap-3 border-b border-slate-100 px-5 py-4 text-left transition last:border-b-0 hover:bg-slate-50 ${
-                              item.unread ? 'bg-blue-50/40' : 'bg-white'
+                              !item.is_read ? 'bg-blue-50/40' : 'bg-white'
                             }`}
                           >
                             <div className="relative mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
                               <BellRing size={18} />
-                              {item.unread && (
+
+                              {!item.is_read && (
                                 <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-blue-600" />
                               )}
                             </div>
@@ -265,15 +593,15 @@ function MainLayout() {
                                 </p>
 
                                 <span className="shrink-0 text-[11px] text-slate-400">
-                                  {item.time}
+                                  {formatNotificationTime(item.created_at)}
                                 </span>
                               </div>
 
                               <p className="mt-1 text-xs leading-5 text-slate-500">
-                                {item.description}
+                                {item.message}
                               </p>
 
-                              {item.unread && (
+                              {!item.is_read && (
                                 <span className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700">
                                   <span className="h-1.5 w-1.5 rounded-full bg-blue-600" />
                                   Unread
@@ -287,9 +615,11 @@ function MainLayout() {
                           <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
                             <BellRing size={22} />
                           </div>
+
                           <p className="mt-3 text-sm font-semibold text-slate-800">
                             You're all caught up
                           </p>
+
                           <p className="mt-1 text-xs text-slate-500">
                             New notifications will appear here.
                           </p>
@@ -349,11 +679,7 @@ function MainLayout() {
                           </p>
 
                           <p className="text-xs text-slate-500">
-                            {isAdmin
-                              ? 'Administrator'
-                              : isEmployer
-                                ? 'Employer'
-                                : 'Job Seeker'}
+                            {isEmployer ? 'Employer' : 'Job Seeker'}
                           </p>
                         </div>
                       </div>
@@ -376,16 +702,14 @@ function MainLayout() {
                       Home
                     </NavLink>
 
-                    {!isEmployer && !isAdmin && (
-                      <NavLink
-                        to="/jobs"
-                        onClick={closeMenu}
-                        className={menuLinkClass}
-                      >
-                        <Search size={18} />
-                        Find Jobs
-                      </NavLink>
-                    )}
+                    <NavLink
+                      to="/jobs"
+                      onClick={closeMenu}
+                      className={menuLinkClass}
+                    >
+                      <Search size={18} />
+                      Find Jobs
+                    </NavLink>
                   </div>
 
                   {/* Account Links */}
@@ -405,50 +729,46 @@ function MainLayout() {
                           Dashboard
                         </Link>
 
-                        {!isAdmin && (
+                        {!isEmployer && (
                           <>
-                            {!isEmployer && (
-                              <>
-                                <Link
-                                  to="/job-seeker/profile"
-                                  onClick={closeMenu}
-                                  className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-                                >
-                                  <User size={18} />
-                                  My Profile
-                                </Link>
+                            <Link
+                              to="/job-seeker/profile"
+                              onClick={closeMenu}
+                              className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                            >
+                              <User size={18} />
+                              My Profile
+                            </Link>
 
-                                <Link
-                                  to="/job-seeker/applications"
-                                  onClick={closeMenu}
-                                  className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-                                >
-                                  <FileText size={18} />
-                                  Applications
-                                </Link>
+                            <Link
+                              to="/job-seeker/applications"
+                              onClick={closeMenu}
+                              className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                            >
+                              <FileText size={18} />
+                              Applications
+                            </Link>
 
-                                <Link
-                                  to="/job-seeker/saved-jobs"
-                                  onClick={closeMenu}
-                                  className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-                                >
-                                  <Bookmark size={18} />
-                                  Saved Jobs
-                                </Link>
-                              </>
-                            )}
-
-                            {isEmployer && (
-                              <Link
-                                to="/employer/company"
-                                onClick={closeMenu}
-                                className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-                              >
-                                <BriefcaseBusiness size={18} />
-                                My Company
-                              </Link>
-                            )}
+                            <Link
+                              to="/job-seeker/saved-jobs"
+                              onClick={closeMenu}
+                              className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                            >
+                              <Bookmark size={18} />
+                              Saved Jobs
+                            </Link>
                           </>
+                        )}
+
+                        {isEmployer && (
+                          <Link
+                            to="/employer/company"
+                            onClick={closeMenu}
+                            className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                          >
+                            <BriefcaseBusiness size={18} />
+                            My Company
+                          </Link>
                         )}
                       </>
                     ) : (

@@ -7,15 +7,20 @@ import useAuthStore from '../store/authStore'
 function getUserRole(user) {
   if (!user) return ''
 
-  if (user.is_staff || user.is_superuser) {
+  const role = String(user.user_type || user.role || '')
+    .trim()
+    .toUpperCase()
+
+  if (
+    user.is_staff ||
+    user.is_superuser ||
+    role === 'ADMIN' ||
+    role === 'SUPERUSER'
+  ) {
     return 'ADMIN'
   }
 
-  return (
-    user.user_type ||
-    user.role ||
-    ''
-  ).toUpperCase()
+  return role
 }
 
 function getDashboardPath(role) {
@@ -46,7 +51,6 @@ function ProtectedRoute({ allowedRoles = [] }) {
     (state) => state.isLoading,
   )
 
-  // Wait until the saved session has been restored.
   if (isLoading) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">

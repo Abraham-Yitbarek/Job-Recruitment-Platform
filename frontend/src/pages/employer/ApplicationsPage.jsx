@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react'
+
+import { useEffect, useMemo, useState } from 'react'
 import {
   Search,
   Filter,
   FileText,
-  MapPin,
   CalendarDays,
   Eye,
   Download,
@@ -17,148 +17,275 @@ import {
   CheckCircle2,
   X,
   Mail,
-  Sparkles,
   Check,
+  AlertCircle,
+  RefreshCw,
+  Building2,
 } from 'lucide-react'
 
-const initialApplications = [
-  {
-    id: 1,
-    name: 'Abebe Kebede',
-    email: 'abebe@example.com',
-    position: 'Senior Frontend Developer',
-    location: 'Addis Ababa',
-    date: 'Dec 7, 2026',
-    experience: '5 yrs React & TypeScript',
-    matchScore: '94%',
-    summary:
-      'Experienced frontend engineer specializing in React, performance optimization, and accessible design systems.',
-    skills: ['React', 'TypeScript', 'Tailwind CSS', 'Next.js'],
-    status: 'Submitted',
-    initials: 'AK',
-    color: 'bg-blue-100 text-blue-700',
-  },
-  {
-    id: 2,
-    name: 'Sara Mekonnen',
-    email: 'sara@example.com',
-    position: 'UI/UX Designer',
-    location: 'Addis Ababa',
-    date: 'Dec 6, 2026',
-    experience: '4 yrs Product Design',
-    matchScore: '91%',
-    summary:
-      'Product designer focused on B2B workflows, interactive prototyping, and user research across web and mobile.',
-    skills: ['Figma', 'Design Systems', 'User Research', 'Prototyping'],
-    status: 'Shortlisted',
-    initials: 'SM',
-    color: 'bg-purple-100 text-purple-700',
-  },
-  {
-    id: 3,
-    name: 'Daniel Tadesse',
-    email: 'daniel@example.com',
-    position: 'Backend Developer',
-    location: 'Remote',
-    date: 'Dec 5, 2026',
-    experience: '6 yrs Node.js & Go',
-    matchScore: '89%',
-    summary:
-      'Backend systems engineer building scalable REST and event-driven APIs with PostgreSQL and Docker.',
-    skills: ['Node.js', 'Go', 'PostgreSQL', 'Docker'],
-    status: 'Under Review',
-    initials: 'DT',
-    color: 'bg-green-100 text-green-700',
-  },
-  {
-    id: 4,
-    name: 'Hana Tesfaye',
-    email: 'hana@example.com',
-    position: 'Senior Frontend Developer',
-    location: 'Hawassa',
-    date: 'Dec 4, 2026',
-    experience: '5 yrs React & GraphQL',
-    matchScore: '92%',
-    summary:
-      'Frontend specialist with strong experience in state architecture, testing, and high-traffic dashboards.',
-    skills: ['React', 'GraphQL', 'TypeScript', 'Vitest'],
-    status: 'Interview Scheduled',
-    initials: 'HT',
-    color: 'bg-amber-100 text-amber-700',
-  },
-  {
-    id: 5,
-    name: 'Mekdes Alemu',
-    email: 'mekdes@example.com',
-    position: 'UI/UX Designer',
-    location: 'Addis Ababa',
-    date: 'Dec 3, 2026',
-    experience: '2 yrs UI Design',
-    matchScore: '78%',
-    summary:
-      'Visual and interface designer creating clean web interfaces, marketing assets, and component libraries.',
-    skills: ['Figma', 'UI Design', 'Wireframing', 'Illustrator'],
-    status: 'Rejected',
-    initials: 'MA',
-    color: 'bg-red-100 text-red-700',
-  },
-]
+import applicationService from '../../services/applicationService'
+import companyService from '../../services/companyService'
 
-const statusStyles = {
-  Submitted: 'bg-blue-50 text-blue-700 ring-blue-600/20',
-  'Under Review': 'bg-amber-50 text-amber-700 ring-amber-600/20',
-  Shortlisted: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
-  'Interview Scheduled': 'bg-violet-50 text-violet-700 ring-violet-600/20',
-  Rejected: 'bg-red-50 text-red-700 ring-red-600/20',
-  Hired: 'bg-teal-50 text-teal-700 ring-teal-600/20',
+const getList = (response) => {
+  if (Array.isArray(response)) return response
+  return response?.results || []
 }
 
-const allStatuses = [
-  'Submitted',
-  'Under Review',
-  'Shortlisted',
-  'Interview Scheduled',
-  'Rejected',
-  'Hired',
+const statusLabels = {
+  SUBMITTED: 'Submitted',
+  UNDER_REVIEW: 'Under Review',
+  SHORTLISTED: 'Shortlisted',
+  INTERVIEW_SCHEDULED: 'Interview Scheduled',
+  INTERVIEW_COMPLETED: 'Interview Completed',
+  OFFERED: 'Offered',
+  HIRED: 'Hired',
+  REJECTED: 'Rejected',
+  WITHDRAWN: 'Withdrawn',
+}
+
+const statusStyles = {
+  SUBMITTED: 'bg-blue-50 text-blue-700 ring-blue-600/20',
+  UNDER_REVIEW: 'bg-amber-50 text-amber-700 ring-amber-600/20',
+  SHORTLISTED: 'bg-emerald-50 text-emerald-700 ring-emerald-600/20',
+  INTERVIEW_SCHEDULED: 'bg-violet-50 text-violet-700 ring-violet-600/20',
+  INTERVIEW_COMPLETED: 'bg-indigo-50 text-indigo-700 ring-indigo-600/20',
+  OFFERED: 'bg-cyan-50 text-cyan-700 ring-cyan-600/20',
+  HIRED: 'bg-teal-50 text-teal-700 ring-teal-600/20',
+  REJECTED: 'bg-red-50 text-red-700 ring-red-600/20',
+  WITHDRAWN: 'bg-slate-100 text-slate-600 ring-slate-300/30',
+}
+
+// These transitions match ApplicationStatusUpdateView in the backend.
+const allowedTransitions = {
+  SUBMITTED: ['UNDER_REVIEW', 'SHORTLISTED', 'REJECTED'],
+  UNDER_REVIEW: ['SHORTLISTED', 'REJECTED'],
+  SHORTLISTED: [
+    'INTERVIEW_SCHEDULED',
+    'OFFERED',
+    'REJECTED',
+  ],
+  INTERVIEW_SCHEDULED: [
+    'INTERVIEW_COMPLETED',
+    'REJECTED',
+  ],
+  INTERVIEW_COMPLETED: ['OFFERED', 'REJECTED'],
+  OFFERED: ['HIRED', 'REJECTED'],
+  HIRED: [],
+  REJECTED: [],
+  WITHDRAWN: [],
+}
+
+const avatarStyles = [
+  'bg-blue-100 text-blue-700',
+  'bg-purple-100 text-purple-700',
+  'bg-green-100 text-green-700',
+  'bg-amber-100 text-amber-700',
+  'bg-rose-100 text-rose-700',
 ]
 
+// Use the actual candidate name returned by the backend.
+// Never derive a candidate's name from their email address.
+const getCandidateName = (application) => {
+  return (
+    application?.applicant_name?.trim() ||
+    'Name not provided'
+  )
+}
+
+const getInitials = (name) => {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join('') || 'C'
+}
+
+const formatDate = (date) => {
+  if (!date) return 'Not available'
+
+  const parsed = new Date(date)
+
+  if (Number.isNaN(parsed.getTime())) return 'Not available'
+
+  return parsed.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
+const getResumeUrl = (application) => {
+  return application.submitted_resume_file || ''
+}
+
+const getResumeFilename = (application) => {
+  return (
+    application.submitted_resume_filename ||
+    'Submitted resume'
+  )
+}
+
+const getCompanyId = (company) => {
+  return company?.id ?? company?.pk
+}
+
 function ApplicationsPage() {
-  const [applications, setApplications] = useState(initialApplications)
+  const [companies, setCompanies] = useState([])
+  const [selectedCompanyId, setSelectedCompanyId] = useState('')
+  const [applications, setApplications] = useState([])
+
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('All')
-  const [locationFilter, setLocationFilter] = useState('All')
+
   const [activeApplication, setActiveApplication] = useState(null)
   const [modalTab, setModalTab] = useState('overview')
+
+  const [loadingCompanies, setLoadingCompanies] = useState(true)
+  const [loadingApplications, setLoadingApplications] = useState(false)
+  const [updatingId, setUpdatingId] = useState(null)
+
+  const [errorMessage, setErrorMessage] = useState('')
   const [toastMessage, setToastMessage] = useState('')
 
   const triggerToast = (message) => {
     setToastMessage(message)
-    setTimeout(() => {
-      setToastMessage((prev) => (prev === message ? '' : prev))
+
+    window.setTimeout(() => {
+      setToastMessage((previous) =>
+        previous === message ? '' : previous
+      )
     }, 3200)
   }
 
-  const statuses = ['All', ...allStatuses]
-  const locations = useMemo(() => {
-    const unique = Array.from(new Set(applications.map((a) => a.location)))
-    return ['All', ...unique]
+  const selectedCompany = useMemo(
+    () =>
+      companies.find(
+        (company) =>
+          String(getCompanyId(company)) ===
+          String(selectedCompanyId)
+      ),
+    [companies, selectedCompanyId]
+  )
+
+  const loadCompanies = async () => {
+    setLoadingCompanies(true)
+    setErrorMessage('')
+
+    try {
+      const response = await companyService.getCompanies()
+      const companyList = getList(response)
+
+      setCompanies(companyList)
+
+      if (companyList.length > 0) {
+        const firstCompanyId = getCompanyId(companyList[0])
+
+        setSelectedCompanyId((current) => {
+          const stillExists = companyList.some(
+            (company) =>
+              String(getCompanyId(company)) === String(current)
+          )
+
+          return stillExists && current
+            ? current
+            : String(firstCompanyId)
+        })
+      } else {
+        setSelectedCompanyId('')
+        setApplications([])
+      }
+    } catch (error) {
+      console.error('Failed to load employer companies:', error)
+
+      setErrorMessage(
+        error.response?.data?.detail ||
+          'Unable to load your company information.'
+      )
+    } finally {
+      setLoadingCompanies(false)
+    }
+  }
+
+  const loadApplications = async (companyId) => {
+    if (!companyId) {
+      setApplications([])
+      return
+    }
+
+    setLoadingApplications(true)
+    setErrorMessage('')
+
+    try {
+      const response =
+        await applicationService.getCompanyApplications(companyId)
+
+      const applicationList = getList(response)
+
+      setApplications(applicationList)
+
+      setActiveApplication((current) => {
+        if (!current) return null
+
+        return (
+          applicationList.find(
+            (application) =>
+              String(application.id) === String(current.id)
+          ) || null
+        )
+      })
+    } catch (error) {
+      console.error('Failed to load company applications:', error)
+
+      setApplications([])
+
+      setErrorMessage(
+        error.response?.data?.detail ||
+          'Unable to load applications for this company.'
+      )
+    } finally {
+      setLoadingApplications(false)
+    }
+  }
+
+  useEffect(() => {
+    loadCompanies()
+  }, [])
+
+  useEffect(() => {
+    if (selectedCompanyId) {
+      loadApplications(selectedCompanyId)
+    }
+  }, [selectedCompanyId])
+
+  const allStatuses = useMemo(() => {
+    const available = Object.keys(statusLabels).filter(
+      (status) =>
+        applications.some(
+          (application) => application.status === status
+        )
+    )
+
+    return [
+      'All',
+      ...Object.keys(statusLabels).filter(
+        (status) =>
+          available.includes(status) ||
+          !['WITHDRAWN'].includes(status)
+      ),
+    ]
   }, [applications])
 
   const summaryCards = useMemo(() => {
-    const underReviewCount = applications.filter(
-      (a) => a.status === 'Under Review' || a.status === 'Submitted'
-    ).length
-    const shortlistedCount = applications.filter(
-      (a) => a.status === 'Shortlisted'
-    ).length
-    const interviewCount = applications.filter(
-      (a) => a.status === 'Interview Scheduled'
-    ).length
+    const count = (statuses) =>
+      applications.filter((application) =>
+        statuses.includes(application.status)
+      ).length
 
     return [
       {
         label: 'Total Applications',
-        value: String(119 + applications.length),
+        value: applications.length,
         description: 'All received applications',
         filterValue: 'All',
         Icon: FileText,
@@ -167,27 +294,30 @@ function ApplicationsPage() {
       },
       {
         label: 'Under Review',
-        value: String(33 + underReviewCount),
+        value: count(['SUBMITTED', 'UNDER_REVIEW']),
         description: 'Awaiting evaluation',
-        filterValue: 'Under Review',
+        filterValue: 'UNDER_REVIEW',
         Icon: Clock,
         iconStyle: 'bg-amber-50 text-amber-700',
         accent: 'from-amber-400 to-amber-500',
       },
       {
         label: 'Shortlisted',
-        value: String(17 + shortlistedCount),
+        value: count(['SHORTLISTED']),
         description: 'Promising candidates',
-        filterValue: 'Shortlisted',
+        filterValue: 'SHORTLISTED',
         Icon: UserCheck,
         iconStyle: 'bg-emerald-50 text-emerald-700',
         accent: 'from-emerald-500 to-emerald-600',
       },
       {
         label: 'Interviews',
-        value: String(11 + interviewCount),
+        value: count([
+          'INTERVIEW_SCHEDULED',
+          'INTERVIEW_COMPLETED',
+        ]),
         description: 'Interview stage',
-        filterValue: 'Interview Scheduled',
+        filterValue: 'INTERVIEW_SCHEDULED',
         Icon: CalendarDays,
         iconStyle: 'bg-violet-50 text-violet-700',
         accent: 'from-violet-500 to-violet-600',
@@ -196,36 +326,82 @@ function ApplicationsPage() {
   }, [applications])
 
   const filteredApplications = useMemo(() => {
+    const query = search.toLowerCase().trim()
+
     return applications.filter((application) => {
-      const query = search.toLowerCase().trim()
+      const candidateName = getCandidateName(application)
+      const email = application.applicant_email || ''
+      const jobTitle = application.job_title || ''
+      const companyName = application.company_name || ''
 
       const matchesSearch =
         !query ||
-        application.name.toLowerCase().includes(query) ||
-        application.position.toLowerCase().includes(query) ||
-        application.email.toLowerCase().includes(query) ||
-        application.location.toLowerCase().includes(query)
+        candidateName.toLowerCase().includes(query) ||
+        email.toLowerCase().includes(query) ||
+        jobTitle.toLowerCase().includes(query) ||
+        companyName.toLowerCase().includes(query)
 
       const matchesStatus =
-        statusFilter === 'All' || application.status === statusFilter
+        statusFilter === 'All' ||
+        application.status === statusFilter
 
-      const matchesLocation =
-        locationFilter === 'All' || application.location === locationFilter
-
-      return matchesSearch && matchesStatus && matchesLocation
+      return matchesSearch && matchesStatus
     })
-  }, [applications, search, statusFilter, locationFilter])
+  }, [applications, search, statusFilter])
 
-  const handleStatusChange = (id, newStatus) => {
-    const target = applications.find((a) => a.id === id)
-    setApplications((prev) =>
-      prev.map((app) => (app.id === id ? { ...app, status: newStatus } : app))
-    )
-    setActiveApplication((prev) =>
-      prev && prev.id === id ? { ...prev, status: newStatus } : prev
-    )
-    if (target) {
-      triggerToast(`${target.name} updated to "${newStatus}"`)
+  const handleStatusChange = async (application, newStatus) => {
+    const currentStatus = application.status
+
+    if (
+      !allowedTransitions[currentStatus]?.includes(newStatus)
+    ) {
+      triggerToast('This status transition is not allowed.')
+      return
+    }
+
+    setUpdatingId(application.id)
+
+    try {
+      const updated = await applicationService.updateApplicationStatus(
+        application.id,
+        newStatus
+      )
+
+      const updatedApplication = {
+        ...application,
+        ...(updated || {}),
+        status: updated?.status || newStatus,
+      }
+
+      setApplications((previous) =>
+        previous.map((item) =>
+          String(item.id) === String(application.id)
+            ? updatedApplication
+            : item
+        )
+      )
+
+      setActiveApplication((previous) =>
+        previous &&
+        String(previous.id) === String(application.id)
+          ? updatedApplication
+          : previous
+      )
+
+      triggerToast(
+        `${getCandidateName(application)} updated to "${
+          statusLabels[newStatus]
+        }".`
+      )
+    } catch (error) {
+      console.error('Failed to update application status:', error)
+
+      triggerToast(
+        error.response?.data?.detail ||
+          'Unable to update application status.'
+      )
+    } finally {
+      setUpdatingId(null)
     }
   }
 
@@ -234,11 +410,56 @@ function ApplicationsPage() {
     setModalTab(tab)
   }
 
+  const handleCompanyChange = (event) => {
+    setSelectedCompanyId(event.target.value)
+    setSearch('')
+    setStatusFilter('All')
+    setActiveApplication(null)
+  }
+
+  const openResume = (application) => {
+    const resumeUrl = getResumeUrl(application)
+
+    if (!resumeUrl) {
+      triggerToast('No submitted resume is available.')
+      return
+    }
+
+    window.open(resumeUrl, '_blank', 'noopener,noreferrer')
+  }
+
+  const downloadResume = (application) => {
+    const resumeUrl = getResumeUrl(application)
+
+    if (!resumeUrl) {
+      triggerToast('No submitted resume is available.')
+      return
+    }
+
+    const link = document.createElement('a')
+    link.href = resumeUrl
+    link.download = getResumeFilename(application)
+    link.target = '_blank'
+    link.rel = 'noopener noreferrer'
+
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+  }
+
+  const resetFilters = () => {
+    setSearch('')
+    setStatusFilter('All')
+  }
+
   return (
     <div className="min-h-screen bg-[#f6f8fc]">
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-2xl border border-blue-100 bg-slate-900 px-5 py-3.5 text-sm font-medium text-white shadow-xl">
-          <CheckCircle2 size={18} className="text-emerald-400" />
+        <div className="fixed bottom-6 right-6 z-50 flex max-w-[calc(100%-2rem)] items-center gap-3 rounded-2xl border border-blue-100 bg-slate-900 px-5 py-3.5 text-sm font-medium text-white shadow-xl">
+          <CheckCircle2
+            size={18}
+            className="shrink-0 text-emerald-400"
+          />
           <span>{toastMessage}</span>
         </div>
       )}
@@ -268,348 +489,492 @@ function ApplicationsPage() {
             <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
               <Users size={21} />
             </div>
+
             <div>
               <p className="text-xl font-bold leading-5 tabular-nums text-slate-900">
                 {applications.length}
               </p>
               <p className="mt-1 text-xs font-medium text-slate-500">
-                Active candidate records
+                Received applications
               </p>
             </div>
           </div>
         </header>
 
-        {/* Summary cards */}
-        <section className="mb-9">
-          <div className="mb-5">
-            <h2 className="text-xl font-bold tracking-tight text-slate-900">
-              Application Overview
-            </h2>
-            <p className="mt-1 text-sm text-slate-500">
-              A snapshot of your current hiring pipeline. Click a card to filter.
-            </p>
-          </div>
+        {/* Company selector */}
+        {!loadingCompanies && companies.length > 1 && (
+          <section className="mb-7 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+                  <Building2 size={20} />
+                </div>
 
-          <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
-            {summaryCards.map(
-              ({
-                label,
-                value,
-                description,
-                filterValue,
-                Icon,
-                iconStyle,
-                accent,
-              }) => {
-                const isSelected = statusFilter === filterValue
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Company
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Select which company's applications to manage.
+                  </p>
+                </div>
+              </div>
 
-                return (
-                  <button
-                    key={label}
-                    type="button"
-                    onClick={() => setStatusFilter(filterValue)}
-                    className={`group relative overflow-hidden rounded-2xl border bg-white p-6 text-left shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-lg hover:shadow-slate-200/60 ${
-                      isSelected
-                        ? 'border-blue-300 ring-2 ring-blue-500/20'
-                        : 'border-slate-200/80'
-                    }`}
+              <select
+                value={selectedCompanyId}
+                onChange={handleCompanyChange}
+                className="h-11 w-full rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 outline-none transition hover:border-slate-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 sm:ml-auto sm:max-w-xs"
+              >
+                {companies.map((company) => (
+                  <option
+                    key={getCompanyId(company)}
+                    value={getCompanyId(company)}
                   >
-                    <div
-                      className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${accent}`}
-                    />
-
-                    <div className="flex items-center justify-between">
-                      <div
-                        className={`flex h-12 w-12 items-center justify-center rounded-xl ${iconStyle}`}
-                      >
-                        <Icon size={22} />
-                      </div>
-
-                      <ArrowRight
-                        size={18}
-                        className="text-slate-300 transition group-hover:translate-x-1 group-hover:text-blue-600"
-                      />
-                    </div>
-
-                    <div className="mt-5">
-                      <p className="text-3xl font-bold tracking-tight tabular-nums text-slate-900">
-                        {value}
-                      </p>
-                      <h3 className="mt-1 text-sm font-bold text-slate-800 group-hover:text-blue-700">
-                        {label}
-                      </h3>
-                      <p className="mt-1.5 text-xs text-slate-400">
-                        {description}
-                      </p>
-                    </div>
-                  </button>
-                )
-              }
-            )}
-          </div>
-        </section>
-
-        {/* Filters */}
-        <section className="mb-6 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
-                Find Applications
-              </h2>
-              <p className="mt-1 text-xs text-slate-500">
-                Search candidates or filter by application status and location.
-              </p>
+                    {company.name}
+                  </option>
+                ))}
+              </select>
             </div>
+          </section>
+        )}
 
-            <SlidersHorizontal size={20} className="text-slate-400" />
-          </div>
-
-          <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center">
-            <div className="relative flex-1">
-              <Search
-                size={19}
-                className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
-              />
-
-              <input
-                type="text"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search by candidate name, email, job title, or city..."
-                className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50/60 pl-11 pr-4 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="relative flex items-center gap-2">
-                <Filter size={17} className="shrink-0 text-slate-400" />
-                <select
-                  value={statusFilter}
-                  onChange={(event) => setStatusFilter(event.target.value)}
-                  className="h-12 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 outline-none transition hover:border-slate-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 sm:min-w-[195px]"
-                >
-                  {statuses.map((status) => (
-                    <option key={status} value={status}>
-                      {status === 'All' ? 'All Statuses' : status}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="relative flex items-center gap-2">
-                <MapPin size={17} className="shrink-0 text-slate-400" />
-                <select
-                  value={locationFilter}
-                  onChange={(event) => setLocationFilter(event.target.value)}
-                  className="h-12 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 outline-none transition hover:border-slate-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 sm:min-w-[165px]"
-                >
-                  {locations.map((loc) => (
-                    <option key={loc} value={loc}>
-                      {loc === 'All' ? 'All Locations' : loc}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* Enlarged Status Filter Pills */}
-          <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
-            {statuses.map((status) => {
-              const active = statusFilter === status
-              return (
-                <button
-                  key={status}
-                  type="button"
-                  onClick={() => setStatusFilter(status)}
-                  className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
-                    active
-                      ? 'bg-blue-700 text-white shadow-xs'
-                      : 'border border-slate-200 bg-slate-50/70 text-slate-600 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700'
-                  }`}
-                >
-                  {status === 'All' ? 'All Applications' : status}
-                </button>
-              )
-            })}
-          </div>
-        </section>
-
-        {/* Applications list */}
-        <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
-          <div className="flex flex-col justify-between gap-3 border-b border-slate-100 px-6 py-5 sm:flex-row sm:items-center">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">
-                All Applications
-              </h2>
-              <p className="mt-1 text-xs text-slate-500">
-                Review candidates, update stages, or inspect resumes.
-              </p>
-            </div>
-
-            <span className="inline-flex w-fit items-center gap-2 rounded-xl bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-600">
-              <Users size={15} />
-              {filteredApplications.length}{' '}
-              {filteredApplications.length === 1 ? 'result' : 'results'}
+        {selectedCompany && (
+          <div className="mb-6 flex items-center gap-2 text-sm text-slate-500">
+            <Building2 size={16} />
+            <span>Showing applications for</span>
+            <span className="font-bold text-slate-800">
+              {selectedCompany.name}
             </span>
           </div>
+        )}
 
-          {filteredApplications.length > 0 ? (
-            <div className="divide-y divide-slate-100">
-              {filteredApplications.map((application) => (
-                <article
-                  key={application.id}
-                  className="group p-6 transition-colors duration-200 hover:bg-slate-50/70"
-                >
-                  <div className="flex flex-col justify-between gap-5 xl:flex-row xl:items-center">
-                    <div className="flex min-w-0 items-start gap-4">
-                      <div
-                        className={`flex h-13 w-13 shrink-0 items-center justify-center rounded-full text-sm font-bold ring-4 ring-slate-50 ${application.color}`}
-                      >
-                        {application.initials}
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          <h3 className="text-base font-bold text-slate-900 transition group-hover:text-blue-700">
-                            {application.name}
-                          </h3>
-
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-semibold ring-1 ${
-                              statusStyles[application.status] ||
-                              'bg-slate-100 text-slate-600 ring-slate-300/30'
-                            }`}
-                          >
-                            <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                            {application.status}
-                          </span>
-
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
-                            <Sparkles size={12} />
-                            {application.matchScore} match
-                          </span>
-                        </div>
-
-                        <p className="mt-1.5 break-all text-sm text-slate-500">
-                          {application.email}
-                        </p>
-
-                        <p className="mt-2 text-sm font-semibold text-slate-800">
-                          {application.position}
-                        </p>
-
-                        <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-500">
-                          <span className="inline-flex items-center gap-1.5">
-                            <MapPin size={14} className="text-slate-400" />
-                            {application.location}
-                          </span>
-
-                          <span className="inline-flex items-center gap-1.5">
-                            <CalendarDays
-                              size={14}
-                              className="text-slate-400"
-                            />
-                            Applied {application.date}
-                          </span>
-
-                          <span className="font-medium text-slate-600">
-                            {application.experience}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Enlarged Action & Stage Controls */}
-                    <div className="flex flex-wrap items-center gap-2.5 border-t border-slate-100 pt-4 xl:border-0 xl:pt-0">
-                      <select
-                        aria-label={`Change status for ${application.name}`}
-                        value={application.status}
-                        onChange={(e) =>
-                          handleStatusChange(application.id, e.target.value)
-                        }
-                        className="h-11 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 outline-none transition hover:border-blue-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20"
-                      >
-                        {allStatuses.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-
-                      <button
-                        type="button"
-                        onClick={() => openModal(application, 'overview')}
-                        className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 sm:flex-none"
-                      >
-                        <Eye size={17} />
-                        View
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => openModal(application, 'resume')}
-                        className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 sm:flex-none"
-                      >
-                        <FileText size={17} />
-                        Resume
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          triggerToast(
-                            `Downloading ${application.name}'s resume...`
-                          )
-                        }
-                        title="Download resume"
-                        aria-label={`Download ${application.name}'s resume`}
-                        className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
-                      >
-                        <Download size={18} />
-                      </button>
-                    </div>
-                  </div>
-                </article>
-              ))}
+        {/* Error */}
+        {errorMessage && (
+          <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-start gap-3">
+              <AlertCircle
+                size={19}
+                className="mt-0.5 shrink-0 text-red-600"
+              />
+              <p className="text-sm font-medium text-red-700">
+                {errorMessage}
+              </p>
             </div>
-          ) : (
-            <div className="px-6 py-16 text-center">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
-                <Inbox size={28} />
+
+            <button
+              type="button"
+              onClick={() => {
+                if (selectedCompanyId) {
+                  loadApplications(selectedCompanyId)
+                } else {
+                  loadCompanies()
+                }
+              }}
+              className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-red-200 bg-white px-3 text-xs font-semibold text-red-700 hover:bg-red-100"
+            >
+              <RefreshCw size={14} />
+              Retry
+            </button>
+          </div>
+        )}
+
+        {/* Initial loading */}
+        {loadingCompanies ? (
+          <div className="rounded-2xl border border-slate-200 bg-white px-6 py-20 text-center shadow-sm">
+            <RefreshCw
+              size={30}
+              className="mx-auto animate-spin text-blue-600"
+            />
+            <p className="mt-4 text-sm font-semibold text-slate-700">
+              Loading your company information...
+            </p>
+          </div>
+        ) : companies.length === 0 ? (
+          <div className="rounded-2xl border border-slate-200 bg-white px-6 py-16 text-center shadow-sm">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+              <Building2 size={28} />
+            </div>
+
+            <h3 className="mt-4 text-base font-bold text-slate-900">
+              No company found
+            </h3>
+
+            <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-slate-500">
+              You need to be an active member of a company to view its
+              applications.
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Summary cards */}
+            <section className="mb-9">
+              <div className="mb-5">
+                <h2 className="text-xl font-bold tracking-tight text-slate-900">
+                  Application Overview
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  A snapshot of your current hiring pipeline. Click a card to
+                  filter.
+                </p>
               </div>
 
-              <h3 className="mt-4 text-base font-bold text-slate-900">
-                No applications found
-              </h3>
+              <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
+                {summaryCards.map(
+                  ({
+                    label,
+                    value,
+                    description,
+                    filterValue,
+                    Icon,
+                    iconStyle,
+                    accent,
+                  }) => {
+                    const isSelected =
+                      statusFilter === filterValue
 
-              <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-slate-500">
-                We couldn&apos;t find any applications matching your search. Try
-                changing your search term or active filters.
-              </p>
+                    return (
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={() => setStatusFilter(filterValue)}
+                        className={`group relative overflow-hidden rounded-2xl border bg-white p-6 text-left shadow-sm transition duration-200 hover:-translate-y-1 hover:shadow-lg hover:shadow-slate-200/60 ${
+                          isSelected
+                            ? 'border-blue-300 ring-2 ring-blue-500/20'
+                            : 'border-slate-200/80'
+                        }`}
+                      >
+                        <div
+                          className={`absolute inset-x-0 top-0 h-1 bg-gradient-to-r ${accent}`}
+                        />
 
-              <button
-                type="button"
-                onClick={() => {
-                  setSearch('')
-                  setStatusFilter('All')
-                  setLocationFilter('All')
-                }}
-                className="mt-5 inline-flex h-11 items-center rounded-xl bg-blue-50 px-5 text-sm font-semibold text-blue-700 transition hover:bg-blue-100"
-              >
-                Clear all filters
-              </button>
+                        <div className="flex items-center justify-between">
+                          <div
+                            className={`flex h-12 w-12 items-center justify-center rounded-xl ${iconStyle}`}
+                          >
+                            <Icon size={22} />
+                          </div>
+
+                          <ArrowRight
+                            size={18}
+                            className="text-slate-300 transition group-hover:translate-x-1 group-hover:text-blue-600"
+                          />
+                        </div>
+
+                        <div className="mt-5">
+                          <p className="text-3xl font-bold tracking-tight tabular-nums text-slate-900">
+                            {value}
+                          </p>
+                          <h3 className="mt-1 text-sm font-bold text-slate-800 group-hover:text-blue-700">
+                            {label}
+                          </h3>
+                          <p className="mt-1.5 text-xs text-slate-400">
+                            {description}
+                          </p>
+                        </div>
+                      </button>
+                    )
+                  }
+                )}
+              </div>
+            </section>
+
+            {/* Filters */}
+            <section className="mb-6 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
+              <div className="mb-4 flex items-center justify-between">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    Find Applications
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Search candidates or filter by application status.
+                  </p>
+                </div>
+
+                <SlidersHorizontal
+                  size={20}
+                  className="text-slate-400"
+                />
+              </div>
+
+              <div className="flex flex-col gap-3.5 lg:flex-row lg:items-center">
+                <div className="relative flex-1">
+                  <Search
+                    size={19}
+                    className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-slate-400"
+                  />
+
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(event) =>
+                      setSearch(event.target.value)
+                    }
+                    placeholder="Search by candidate name, email, or job title..."
+                    className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50/60 pl-11 pr-4 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
+                  />
+                </div>
+
+                <div className="relative flex items-center gap-2">
+                  <Filter
+                    size={17}
+                    className="shrink-0 text-slate-400"
+                  />
+
+                  <select
+                    value={statusFilter}
+                    onChange={(event) =>
+                      setStatusFilter(event.target.value)
+                    }
+                    className="h-12 min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 outline-none transition hover:border-slate-300 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 sm:min-w-[195px]"
+                  >
+                    {allStatuses.map((status) => (
+                      <option key={status} value={status}>
+                        {status === 'All'
+                          ? 'All Statuses'
+                          : statusLabels[status]}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+                {allStatuses.map((status) => {
+                  const active = statusFilter === status
+
+                  return (
+                    <button
+                      key={status}
+                      type="button"
+                      onClick={() => setStatusFilter(status)}
+                      className={`rounded-xl px-4 py-2 text-xs font-semibold transition ${
+                        active
+                          ? 'bg-blue-700 text-white shadow-xs'
+                          : 'border border-slate-200 bg-slate-50/70 text-slate-600 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700'
+                      }`}
+                    >
+                      {status === 'All'
+                        ? 'All Applications'
+                        : statusLabels[status]}
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+
+            {/* Applications list */}
+            <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
+              <div className="flex flex-col justify-between gap-3 border-b border-slate-100 px-6 py-5 sm:flex-row sm:items-center">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">
+                    All Applications
+                  </h2>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Review candidates, update stages, or inspect submitted
+                    resumes.
+                  </p>
+                </div>
+
+                <span className="inline-flex w-fit items-center gap-2 rounded-xl bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-600">
+                  <Users size={15} />
+                  {filteredApplications.length}{' '}
+                  {filteredApplications.length === 1
+                    ? 'result'
+                    : 'results'}
+                </span>
+              </div>
+
+              {loadingApplications ? (
+                <div className="px-6 py-16 text-center">
+                  <RefreshCw
+                    size={27}
+                    className="mx-auto animate-spin text-blue-600"
+                  />
+                  <p className="mt-4 text-sm font-medium text-slate-500">
+                    Loading applications...
+                  </p>
+                </div>
+              ) : filteredApplications.length > 0 ? (
+                <div className="divide-y divide-slate-100">
+                  {filteredApplications.map((application, index) => {
+                    const name = getCandidateName(application)
+                    const transitions =
+                      allowedTransitions[application.status] || []
+
+                    return (
+                      <article
+                        key={application.id}
+                        className="group p-6 transition-colors duration-200 hover:bg-slate-50/70"
+                      >
+                        <div className="flex flex-col justify-between gap-5 xl:flex-row xl:items-center">
+                          <div className="flex min-w-0 items-start gap-4">
+                            <div
+                              className={`flex h-13 w-13 shrink-0 items-center justify-center rounded-full text-sm font-bold ring-4 ring-slate-50 ${
+                                avatarStyles[index % avatarStyles.length]
+                              }`}
+                            >
+                              {getInitials(name)}
+                            </div>
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-2.5">
+                                <h3 className="text-base font-bold text-slate-900 transition group-hover:text-blue-700">
+                                  {name}
+                                </h3>
+
+                                <span
+                                  className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-semibold ring-1 ${
+                                    statusStyles[application.status] ||
+                                    'bg-slate-100 text-slate-600 ring-slate-300/30'
+                                  }`}
+                                >
+                                  <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                                  {statusLabels[application.status] ||
+                                    application.status}
+                                </span>
+                              </div>
+
+                              <p className="mt-1.5 break-all text-sm text-slate-500">
+                                {application.applicant_email ||
+                                  'Email not available'}
+                              </p>
+
+                              <p className="mt-2 text-sm font-semibold text-slate-800">
+                                {application.job_title ||
+                                  'Job title unavailable'}
+                              </p>
+
+                              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-500">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <CalendarDays
+                                    size={14}
+                                    className="text-slate-400"
+                                  />
+                                  Applied {formatDate(application.applied_at)}
+                                </span>
+
+                                {application.submitted_resume_filename && (
+                                  <span className="inline-flex items-center gap-1.5">
+                                    <FileText
+                                      size={14}
+                                      className="text-slate-400"
+                                    />
+                                    {application.submitted_resume_filename}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2.5 border-t border-slate-100 pt-4 xl:border-0 xl:pt-0">
+                            <select
+                              aria-label={`Change status for ${name}`}
+                              value={application.status}
+                              disabled={
+                                updatingId === application.id ||
+                                transitions.length === 0
+                              }
+                              onChange={(event) =>
+                                handleStatusChange(
+                                  application,
+                                  event.target.value
+                                )
+                              }
+                              className="h-11 min-w-[155px] rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-700 outline-none transition hover:border-blue-200 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                            >
+                              <option value={application.status}>
+                                {statusLabels[application.status] ||
+                                  application.status}
+                              </option>
+
+                              {transitions.map((status) => (
+                                <option key={status} value={status}>
+                                  {statusLabels[status]}
+                                </option>
+                              ))}
+                            </select>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openModal(application, 'overview')
+                              }
+                              className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 sm:flex-none"
+                            >
+                              <Eye size={17} />
+                              View
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openModal(application, 'resume')
+                              }
+                              disabled={!getResumeUrl(application)}
+                              className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none"
+                            >
+                              <FileText size={17} />
+                              Resume
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => downloadResume(application)}
+                              disabled={!getResumeUrl(application)}
+                              title="Download submitted resume"
+                              aria-label={`Download ${name}'s resume`}
+                              className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              <Download size={18} />
+                            </button>
+                          </div>
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div className="px-6 py-16 text-center">
+                  <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+                    <Inbox size={28} />
+                  </div>
+
+                  <h3 className="mt-4 text-base font-bold text-slate-900">
+                    {applications.length === 0
+                      ? 'No applications received yet'
+                      : 'No applications found'}
+                  </h3>
+
+                  <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-slate-500">
+                    {applications.length === 0
+                      ? 'Applications submitted by candidates for your company jobs will appear here.'
+                      : 'We could not find any applications matching your search. Try changing your search term or active filters.'}
+                  </p>
+
+                  {applications.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="mt-5 inline-flex h-11 items-center rounded-xl bg-blue-50 px-5 text-sm font-semibold text-blue-700 transition hover:bg-blue-100"
+                    >
+                      Clear all filters
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+
+            <div className="mt-8 flex flex-col items-center justify-between gap-2 border-t border-slate-200 pt-5 text-xs text-slate-400 sm:flex-row">
+              <span>HireHub Recruitment Management</span>
+              <span>
+                {filteredApplications.length} applications displayed
+              </span>
             </div>
-          )}
-        </section>
-
-        <div className="mt-8 flex flex-col items-center justify-between gap-2 border-t border-slate-200 pt-5 text-xs text-slate-400 sm:flex-row">
-          <span>HireHub Recruitment Management</span>
-          <span>{filteredApplications.length} applications displayed</span>
-        </div>
+          </>
+        )}
       </div>
 
-      {/* Candidate Overview & Resume Modal */}
+      {/* Candidate Overview & Submitted Resume Modal */}
       {activeApplication && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
@@ -617,30 +982,46 @@ function ApplicationsPage() {
         >
           <div
             className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+            onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between border-b border-slate-100 p-6">
-              <div className="flex items-center gap-4">
+              <div className="flex min-w-0 items-center gap-4">
                 <div
-                  className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-lg font-bold ${activeApplication.color}`}
+                  className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-lg font-bold ${
+                    avatarStyles[
+                      Math.max(
+                        0,
+                        applications.findIndex(
+                          (item) =>
+                            String(item.id) ===
+                            String(activeApplication.id)
+                        )
+                      ) % avatarStyles.length
+                    ]
+                  }`}
                 >
-                  {activeApplication.initials}
+                  {getInitials(getCandidateName(activeApplication))}
                 </div>
-                <div>
+
+                <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-lg font-bold text-slate-900">
-                      {activeApplication.name}
+                      {getCandidateName(activeApplication)}
                     </h3>
+
                     <span
                       className={`inline-flex items-center rounded-full px-3 py-0.5 text-xs font-semibold ring-1 ${
-                        statusStyles[activeApplication.status]
+                        statusStyles[activeApplication.status] ||
+                        'bg-slate-100 text-slate-600 ring-slate-300/30'
                       }`}
                     >
-                      {activeApplication.status}
+                      {statusLabels[activeApplication.status] ||
+                        activeApplication.status}
                     </span>
                   </div>
+
                   <p className="mt-0.5 text-sm font-medium text-slate-600">
-                    {activeApplication.position}
+                    {activeApplication.job_title}
                   </p>
                 </div>
               </div>
@@ -659,7 +1040,7 @@ function ApplicationsPage() {
             <div className="flex gap-2 border-b border-slate-100 bg-slate-50/60 px-6 pt-3">
               {[
                 { id: 'overview', label: 'Candidate Overview' },
-                { id: 'resume', label: 'Resume Preview' },
+                { id: 'resume', label: 'Submitted Resume' },
               ].map((tab) => (
                 <button
                   key={tab.id}
@@ -676,46 +1057,60 @@ function ApplicationsPage() {
               ))}
             </div>
 
-            <div className="space-y-5 p-6">
+            <div className="max-h-[65vh] space-y-5 overflow-y-auto p-6">
               {modalTab === 'overview' ? (
                 <>
-                  <div className="space-y-2.5 rounded-xl border border-slate-100 bg-slate-50 p-4 text-sm">
-                    <div className="flex items-center justify-between">
+                  <div className="space-y-3 rounded-xl border border-slate-100 bg-slate-50 p-4 text-sm">
+                    <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
                       <span className="text-slate-500">Email</span>
-                      <a
-                        href={`mailto:${activeApplication.email}`}
-                        className="inline-flex items-center gap-1.5 font-semibold text-blue-700 hover:underline"
-                      >
-                        <Mail size={14} />
-                        {activeApplication.email}
-                      </a>
+
+                      {activeApplication.applicant_email ? (
+                        <a
+                          href={`mailto:${activeApplication.applicant_email}`}
+                          className="inline-flex items-center gap-1.5 break-all font-semibold text-blue-700 hover:underline"
+                        >
+                          <Mail size={14} />
+                          {activeApplication.applicant_email}
+                        </a>
+                      ) : (
+                        <span className="font-semibold text-slate-800">
+                          Not available
+                        </span>
+                      )}
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Location</span>
-                      <span className="font-semibold text-slate-800">
-                        {activeApplication.location}
+
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-slate-500">Company</span>
+                      <span className="text-right font-semibold text-slate-800">
+                        {activeApplication.company_name ||
+                          selectedCompany?.name ||
+                          'Not available'}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between">
+
+                    <div className="flex items-center justify-between gap-3">
                       <span className="text-slate-500">Applied Date</span>
                       <span className="font-semibold text-slate-800">
-                        {activeApplication.date}
+                        {formatDate(activeApplication.applied_at)}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500">Role Match</span>
-                      <span className="font-bold text-emerald-700">
-                        {activeApplication.matchScore}
+
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-slate-500">Application ID</span>
+                      <span className="font-semibold text-slate-800">
+                        #{activeApplication.id}
                       </span>
                     </div>
                   </div>
 
                   <div>
                     <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                      Summary
+                      Cover Letter
                     </h4>
-                    <p className="mt-2 text-sm leading-6 text-slate-600">
-                      {activeApplication.summary}
+
+                    <p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-600">
+                      {activeApplication.cover_letter?.trim() ||
+                        'The candidate did not provide a cover letter.'}
                     </p>
                   </div>
 
@@ -723,74 +1118,86 @@ function ApplicationsPage() {
                     <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
                       Update Stage
                     </h4>
-                    <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                      {allStatuses.map((stage) => {
-                        const active = activeApplication.status === stage
-                        return (
+
+                    {(
+                      allowedTransitions[activeApplication.status] || []
+                    ).length > 0 ? (
+                      <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                        {allowedTransitions[
+                          activeApplication.status
+                        ].map((stage) => (
                           <button
                             key={stage}
                             type="button"
+                            disabled={updatingId === activeApplication.id}
                             onClick={() =>
-                              handleStatusChange(activeApplication.id, stage)
+                              handleStatusChange(activeApplication, stage)
                             }
-                            className={`flex h-11 items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
-                              active
-                                ? 'border-blue-600 bg-blue-50 text-blue-700'
-                                : 'border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:bg-slate-50'
-                            }`}
+                            className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-50"
                           >
-                            {active && <Check size={14} />}
-                            {stage}
+                            {updatingId === activeApplication.id ? (
+                              <RefreshCw
+                                size={13}
+                                className="animate-spin"
+                              />
+                            ) : (
+                              <Check size={14} />
+                            )}
+                            {statusLabels[stage]}
                           </button>
-                        )
-                      })}
-                    </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-sm text-slate-500">
+                        This application has reached a final status. No
+                        further status changes are available.
+                      </p>
+                    )}
                   </div>
                 </>
               ) : (
                 <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-5">
-                  <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-                    <div>
-                      <p className="text-sm font-bold text-slate-900">
-                        {activeApplication.name} — Curriculum Vitae
-                      </p>
-                      <p className="text-xs text-slate-500">
-                        {activeApplication.experience}
-                      </p>
+                  <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-4 sm:flex-row sm:items-center">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+                        <FileText size={21} />
+                      </div>
+
+                      <div className="min-w-0">
+                        <p className="break-all text-sm font-bold text-slate-900">
+                          {getResumeFilename(activeApplication)}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          Original CV submitted with this application
+                        </p>
+                      </div>
                     </div>
+
                     <button
                       type="button"
-                      onClick={() =>
-                        triggerToast(
-                          `Downloaded ${activeApplication.name}_CV.pdf`
-                        )
-                      }
-                      className="inline-flex h-10 items-center gap-2 rounded-xl bg-blue-700 px-4 text-xs font-semibold text-white transition hover:bg-blue-800"
+                      disabled={!getResumeUrl(activeApplication)}
+                      onClick={() => downloadResume(activeApplication)}
+                      className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 text-xs font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       <Download size={15} />
-                      Download PDF
+                      Download CV
                     </button>
                   </div>
 
-                  <p className="text-sm leading-6 text-slate-600">
-                    {activeApplication.summary}
-                  </p>
-
-                  <div>
-                    <p className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-400">
-                      Core Skills
+                  {getResumeUrl(activeApplication) ? (
+                    <button
+                      type="button"
+                      onClick={() => openResume(activeApplication)}
+                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-4 text-sm font-semibold text-blue-700 transition hover:bg-blue-50"
+                    >
+                      <Eye size={17} />
+                      Open submitted CV
+                    </button>
+                  ) : (
+                    <p className="text-sm leading-6 text-slate-600">
+                      No submitted CV file is attached to this application.
                     </p>
-                    <div className="flex flex-wrap gap-2">
-                      {activeApplication.skills.map((skill) => (
-                        <span
-                          key={skill}
-                          className="rounded-lg border border-blue-100 bg-blue-50 px-3 py-1 text-xs font-semibold text-blue-700"
-                        >
-                          {skill}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
+                  )}
                 </div>
               )}
             </div>

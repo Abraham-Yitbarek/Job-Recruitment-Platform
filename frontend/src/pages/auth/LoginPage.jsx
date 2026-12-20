@@ -119,8 +119,7 @@ function LoginPage() {
 
     const requestedPath = location.state?.from?.pathname
 
-    const isAdmin = user?.is_staff || user?.is_superuser
-    const destination = isAdmin
+    const destination = getDashboardPath(user) === '/admin/dashboard'
       ? '/admin/dashboard'
       : requestedPath || getDashboardPath(user)
 

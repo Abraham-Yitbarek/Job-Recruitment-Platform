@@ -10,7 +10,6 @@ import {
   Clock,
   TrendingUp,
   Search,
-  Bell,
 } from 'lucide-react'
 
 import applicationService from '../../services/applicationService'
@@ -157,15 +156,7 @@ function DashboardPage() {
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              className="relative rounded-xl border border-slate-200 bg-white p-3 text-slate-500 transition hover:bg-slate-100"
-            >
-              <Bell size={20} />
-              <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-red-500" />
-            </button>
-
+          <div>
             <Link
               to="/jobs"
               className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-5 py-3 text-sm font-semibold text-white transition hover:bg-blue-800"

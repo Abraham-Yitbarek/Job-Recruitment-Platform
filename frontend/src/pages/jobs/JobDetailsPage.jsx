@@ -21,6 +21,18 @@ import jobService from '../../services/jobService'
 import resumeService from '../../services/resumeService'
 import applicationService from '../../services/applicationService'
 
+const getCurrentUserRole = () => {
+  try {
+    const user = JSON.parse(localStorage.getItem('hirehub_user') || '{}')
+
+    if (user.is_staff || user.is_superuser) return 'ADMIN'
+
+    return (user.user_type || user.role || '').toUpperCase()
+  } catch {
+    return ''
+  }
+}
+
 const getList = (response) => {
   if (Array.isArray(response)) return response
   return response?.results || []
@@ -167,6 +179,11 @@ const formatTextList = (value) => {
 function JobDetailsPage() {
   const { id } = useParams()
 
+  const userRole = getCurrentUserRole()
+  const isAuthenticated = Boolean(localStorage.getItem('access_token'))
+  const canApply = ['JOB_SEEKER', 'BOTH'].includes(userRole)
+  const isEmployer = userRole === 'EMPLOYER'
+
   const [job, setJob] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -174,7 +191,6 @@ function JobDetailsPage() {
   const [savedJobId, setSavedJobId] = useState(null)
   const [saving, setSaving] = useState(false)
 
-  // Application state
   const [resumes, setResumes] = useState([])
   const [selectedResume, setSelectedResume] = useState('')
   const [coverLetter, setCoverLetter] = useState('')
@@ -196,12 +212,17 @@ function JobDetailsPage() {
     setSavedJobId(null)
     setApplication(null)
     setResumes([])
+    setSelectedResume('')
+    setShowApplicationForm(false)
+    setApplicationError('')
+    setApplicationSuccess('')
 
     try {
       const jobData = await jobService.getJob(id)
       setJob(jobData)
 
-      if (localStorage.getItem('access_token')) {
+      // Only job seekers should load application and saved-job data.
+      if (isAuthenticated && canApply) {
         setLoadingApplicationData(true)
 
         const results = await Promise.allSettled([
@@ -215,7 +236,7 @@ function JobDetailsPage() {
           const savedList = getList(results[0].value)
 
           const saved = savedList.find(
-            (item) => item.job === jobData.id
+            (item) => String(item.job) === String(jobData.id)
           )
 
           if (saved) {
@@ -233,9 +254,9 @@ function JobDetailsPage() {
           )
 
           if (defaultResume) {
-            setSelectedResume(defaultResume.id)
+            setSelectedResume(String(defaultResume.id))
           } else if (resumeList.length > 0) {
-            setSelectedResume(resumeList[0].id)
+            setSelectedResume(String(resumeList[0].id))
           }
         }
 
@@ -244,15 +265,13 @@ function JobDetailsPage() {
           const applicationList = getList(results[2].value)
 
           const existingApplication = applicationList.find(
-            (item) => item.job === jobData.id
+            (item) => String(item.job) === String(jobData.id)
           )
 
           if (existingApplication) {
             setApplication(existingApplication)
           }
         }
-
-        setLoadingApplicationData(false)
       }
     } catch (err) {
       setError(
@@ -266,11 +285,12 @@ function JobDetailsPage() {
   }
 
   const handleSaveJob = async () => {
-    if (!localStorage.getItem('access_token')) {
+    if (!isAuthenticated) {
       window.alert('Please log in to save this job.')
       return
     }
 
+    if (!canApply) return
     if (saving || !job) return
 
     setSaving(true)
@@ -313,11 +333,12 @@ function JobDetailsPage() {
   }
 
   const handleOpenApplication = () => {
-    if (!localStorage.getItem('access_token')) {
+    if (!isAuthenticated) {
       window.alert('Please log in to apply for this job.')
       return
     }
 
+    if (!canApply) return
     if (application) return
 
     setApplicationError('')
@@ -327,6 +348,8 @@ function JobDetailsPage() {
 
   const handleSubmitApplication = async (event) => {
     event.preventDefault()
+
+    if (!canApply) return
 
     if (!selectedResume) {
       setApplicationError('Please select a resume before applying.')
@@ -423,7 +446,6 @@ function JobDetailsPage() {
   return (
     <div className="min-h-screen bg-slate-50">
       <div className="mx-auto grid max-w-7xl gap-8 px-6 py-8 lg:grid-cols-[1fr_340px]">
-        {/* Main job content */}
         <main>
           {/* Job header */}
           <section className="rounded-2xl border border-slate-200 bg-white p-7">
@@ -476,36 +498,52 @@ function JobDetailsPage() {
             </div>
 
             <div className="mt-7 flex flex-wrap gap-3">
-              <button
-                type="button"
-                onClick={handleOpenApplication}
-                disabled={!!application || loadingApplicationData}
-                className={`flex-1 rounded-xl px-7 py-3.5 font-semibold transition sm:flex-none ${
-                  application
-                    ? 'cursor-not-allowed bg-emerald-50 text-emerald-700'
-                    : 'bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-60'
-                }`}
-              >
-                {application ? 'Already applied' : 'Apply for this job'}
-              </button>
+              {/* Job-seeker actions */}
+              {canApply && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleOpenApplication}
+                    disabled={!!application || loadingApplicationData}
+                    className={`flex-1 rounded-xl px-7 py-3.5 font-semibold transition sm:flex-none ${
+                      application
+                        ? 'cursor-not-allowed bg-emerald-50 text-emerald-700'
+                        : 'bg-blue-700 text-white hover:bg-blue-800 disabled:opacity-60'
+                    }`}
+                  >
+                    {application ? 'Already applied' : 'Apply for this job'}
+                  </button>
 
-              <button
-                type="button"
-                onClick={handleSaveJob}
-                disabled={saving}
-                aria-label={savedJobId ? 'Remove saved job' : 'Save job'}
-                title={savedJobId ? 'Remove saved job' : 'Save job'}
-                className={`rounded-xl border p-3.5 transition disabled:opacity-50 ${
-                  savedJobId
-                    ? 'border-blue-200 bg-blue-50 text-blue-700'
-                    : 'border-slate-200 text-slate-600 hover:border-blue-200 hover:text-blue-700'
-                }`}
-              >
-                <Bookmark
-                  size={20}
-                  fill={savedJobId ? 'currentColor' : 'none'}
-                />
-              </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveJob}
+                    disabled={saving || loadingApplicationData}
+                    aria-label={savedJobId ? 'Remove saved job' : 'Save job'}
+                    title={savedJobId ? 'Remove saved job' : 'Save job'}
+                    className={`rounded-xl border p-3.5 transition disabled:opacity-50 ${
+                      savedJobId
+                        ? 'border-blue-200 bg-blue-50 text-blue-700'
+                        : 'border-slate-200 text-slate-600 hover:border-blue-200 hover:text-blue-700'
+                    }`}
+                  >
+                    <Bookmark
+                      size={20}
+                      fill={savedJobId ? 'currentColor' : 'none'}
+                    />
+                  </button>
+                </>
+              )}
+
+              {/* Employer action */}
+              {isEmployer && (
+                <Link
+                  to="/employer/jobs"
+                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-blue-700 px-7 py-3.5 font-semibold text-white transition hover:bg-blue-800 sm:flex-none"
+                >
+                  <BriefcaseBusiness size={18} />
+                  Manage My Jobs
+                </Link>
+              )}
 
               <button
                 type="button"
@@ -523,7 +561,7 @@ function JobDetailsPage() {
               </p>
             )}
 
-            {applicationSuccess && (
+            {applicationSuccess && canApply && (
               <div className="mt-5 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
                 <CheckCircle2
                   size={20}
@@ -536,7 +574,7 @@ function JobDetailsPage() {
               </div>
             )}
 
-            {application && (
+            {application && canApply && (
               <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
                 <div className="flex items-center gap-2 text-emerald-700">
                   <CheckCircle2 size={19} />
@@ -560,8 +598,8 @@ function JobDetailsPage() {
             )}
           </section>
 
-          {/* Application form */}
-          {showApplicationForm && (
+          {/* Application form - job seekers only */}
+          {canApply && showApplicationForm && (
             <section
               className="mt-6 rounded-2xl border border-blue-200 bg-white p-7"
               id="application-form"

@@ -1,9 +1,11 @@
 
+import logging
+import os
+
 from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-import os
 
 from rest_framework import generics, permissions
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -11,6 +13,8 @@ from rest_framework.response import Response
 
 from apps.companies.models import CompanyMembership
 from apps.jobs.models import Job
+from apps.notifications.models import Notification
+from apps.notifications.services import send_application_confirmation
 
 from .models import ApplicationHistory, JobApplication
 from .serializers import (
@@ -19,11 +23,157 @@ from .serializers import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
 RECRUITER_ROLES = [
     CompanyMembership.Role.OWNER,
     CompanyMembership.Role.HR_MANAGER,
     CompanyMembership.Role.RECRUITER,
 ]
+
+
+def notify_company_about_application(application):
+    """
+    Notify all active company owners, HR managers, and recruiters
+    when a job seeker submits an application.
+    """
+
+    membership_user_ids = CompanyMembership.objects.filter(
+        company=application.job.company,
+        status=CompanyMembership.Status.ACTIVE,
+        role__in=RECRUITER_ROLES,
+    ).values_list(
+        "user_id",
+        flat=True,
+    ).distinct()
+
+    notifications = [
+        Notification(
+            user_id=user_id,
+            title="New job application received",
+            message=(
+                f"{application.applicant.get_full_name() or application.applicant.email} "
+                f"has applied for {application.job.title}."
+            ),
+            notification_type=Notification.NotificationType.APPLICATION,
+            related_object_type="JobApplication",
+            related_object_id=str(application.id),
+            action_url="/employer/applications",
+        )
+        for user_id in membership_user_ids
+        if user_id != application.applicant_id
+    ]
+
+    if notifications:
+        Notification.objects.bulk_create(notifications)
+
+        logger.info(
+            "Created %s employer notification(s) for application %s",
+            len(notifications),
+            application.id,
+        )
+    else:
+        logger.warning(
+            "No active employer memberships found for application %s",
+            application.id,
+        )
+
+
+def notify_applicant_about_status(application, new_status):
+    """
+    Notify the job seeker whenever an employer changes
+    their application status.
+    """
+
+    status_messages = {
+        JobApplication.Status.UNDER_REVIEW: (
+            "Your application is now under review."
+        ),
+        JobApplication.Status.SHORTLISTED: (
+            "Congratulations! You have been shortlisted."
+        ),
+        JobApplication.Status.INTERVIEW_SCHEDULED: (
+            "An interview has been scheduled for your application."
+        ),
+        JobApplication.Status.INTERVIEW_COMPLETED: (
+            "Your interview has been marked as completed."
+        ),
+        JobApplication.Status.OFFERED: (
+            "Congratulations! You have received a job offer."
+        ),
+        JobApplication.Status.HIRED: (
+            "Congratulations! You have been selected for this position."
+        ),
+        JobApplication.Status.REJECTED: (
+            "Your application status has been updated. Unfortunately, "
+            "you were not selected for this position."
+        ),
+    }
+
+    message = status_messages.get(new_status)
+
+    if not message:
+        return
+
+    job = application.job
+    company = job.company
+
+    if new_status == JobApplication.Status.HIRED:
+        title = "Congratulations! You've been hired"
+    elif new_status == JobApplication.Status.REJECTED:
+        title = "Application status updated"
+    else:
+        title = "Your application status has changed"
+
+    Notification.objects.create(
+        user=application.applicant,
+        title=title,
+        message=f"{company.name}: {message} Position: {job.title}.",
+        notification_type=Notification.NotificationType.APPLICATION,
+        related_object_type="JobApplication",
+        related_object_id=str(application.id),
+        action_url="/job-seeker/applications",
+    )
+
+
+def send_application_notifications(application_id):
+    """
+    Send employer and applicant notifications after the
+    application transaction has successfully committed.
+
+    Each operation is isolated so one failure does not
+    prevent the other from running.
+    """
+
+    try:
+        application = JobApplication.objects.select_related(
+            "applicant",
+            "job",
+            "job__company",
+        ).get(pk=application_id)
+    except JobApplication.DoesNotExist:
+        logger.exception(
+            "Application %s could not be found for notifications.",
+            application_id,
+        )
+        return
+
+    try:
+        notify_company_about_application(application)
+    except Exception:
+        logger.exception(
+            "Failed to notify employer about application %s",
+            application_id,
+        )
+
+    try:
+        send_application_confirmation(application)
+    except Exception:
+        logger.exception(
+            "Failed to send application confirmation for %s",
+            application_id,
+        )
 
 
 class MyApplicationListCreateView(generics.ListCreateAPIView):
@@ -69,8 +219,6 @@ class MyApplicationListCreateView(generics.ListCreateAPIView):
                 "resume": "The selected resume has no available file."
             })
 
-        # Lock the job row so simultaneous applications
-        # for the same job are processed sequentially.
         job = get_object_or_404(
             Job.objects.select_for_update().select_related("company"),
             pk=job_data.pk,
@@ -103,8 +251,6 @@ class MyApplicationListCreateView(generics.ListCreateAPIView):
             )
 
         try:
-            # Use a savepoint so a database uniqueness conflict
-            # does not break the surrounding transaction.
             with transaction.atomic():
                 application = serializer.save(
                     job=job,
@@ -121,7 +267,6 @@ class MyApplicationListCreateView(generics.ListCreateAPIView):
         snapshot_name = None
 
         try:
-            # Read and preserve an independent copy of the resume.
             resume.file.open("rb")
 
             try:
@@ -166,12 +311,16 @@ class MyApplicationListCreateView(generics.ListCreateAPIView):
             )
 
         except Exception:
-            # Database rollback does not automatically remove
-            # files already written to file storage.
             if snapshot_storage and snapshot_name:
                 snapshot_storage.delete(snapshot_name)
 
             raise
+
+        # Process notifications only after the outer transaction commits.
+        transaction.on_commit(
+            lambda application_id=application.id:
+                send_application_notifications(application_id)
+        )
 
 
 class CompanyApplicationListView(generics.ListAPIView):
@@ -253,6 +402,8 @@ class ApplicationStatusUpdateView(generics.GenericAPIView):
     """
     Allows authorized company recruiters to update
     application statuses and records each change.
+
+    Notifies the applicant about every relevant status change.
     """
 
     serializer_class = JobApplicationSerializer
@@ -291,6 +442,7 @@ class ApplicationStatusUpdateView(generics.GenericAPIView):
     def post(self, request, *args, **kwargs):
         application = get_object_or_404(
             JobApplication.objects.select_for_update().select_related(
+                "applicant",
                 "job",
                 "job__company",
             ),
@@ -351,6 +503,11 @@ class ApplicationStatusUpdateView(generics.GenericAPIView):
             new_status=new_status,
             changed_by=request.user,
             notes=notes,
+        )
+
+        transaction.on_commit(
+            lambda application=application, new_status=new_status:
+                notify_applicant_about_status(application, new_status)
         )
 
         serializer = JobApplicationSerializer(

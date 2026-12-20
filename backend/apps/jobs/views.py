@@ -135,7 +135,12 @@ class JobListCreateView(generics.ListCreateAPIView):
 
 
 class JobDetailView(generics.RetrieveUpdateAPIView):
-    """Retrieves and updates a visible job posting."""
+    """
+    Retrieves and updates a visible job posting.
+
+    Editing an approved or published job automatically sends it
+    back to the administrator approval queue.
+    """
 
     serializer_class = JobSerializer
     permission_classes = [
@@ -145,8 +150,15 @@ class JobDetailView(generics.RetrieveUpdateAPIView):
     def get_queryset(self):
         return get_visible_jobs_for_user(self.request.user)
 
+    @transaction.atomic
     def update(self, request, *args, **kwargs):
-        job = self.get_object()
+        visible_job = self.get_object()
+
+        # Lock the job while its details and approval status are updated.
+        job = get_object_or_404(
+            Job.objects.select_for_update().select_related("company"),
+            pk=visible_job.pk,
+        )
 
         membership = CompanyMembership.objects.filter(
             company=job.company,
@@ -168,16 +180,79 @@ class JobDetailView(generics.RetrieveUpdateAPIView):
                 "You do not have permission to update this job."
             )
 
-        if job.status in [
+        editable_statuses = [
+            Job.Status.DRAFT,
+            Job.Status.REJECTED,
+            Job.Status.APPROVED,
             Job.Status.PUBLISHED,
-            Job.Status.CLOSED,
-            Job.Status.EXPIRED,
+        ]
+
+        if job.status not in editable_statuses:
+            raise ValidationError({
+                "status": (
+                    "This job cannot be edited while it is pending approval, "
+                    "closed, or expired."
+                )
+            })
+
+        previous_status = job.status
+
+        partial = kwargs.pop("partial", False)
+
+        serializer = self.get_serializer(
+            job,
+            data=request.data,
+            partial=partial,
+        )
+        serializer.is_valid(raise_exception=True)
+
+        updated_job = serializer.save()
+
+        # Employers cannot directly change a job's approval status.
+        if previous_status in [
+            Job.Status.APPROVED,
+            Job.Status.PUBLISHED,
         ]:
-            raise ValidationError(
-                "Published, closed, or expired jobs cannot be edited through this endpoint."
+            updated_job.status = Job.Status.PENDING_APPROVAL
+            updated_job.rejection_reason = ""
+            updated_job.approved_by = None
+            updated_job.approved_at = None
+
+            updated_job.save(update_fields=[
+                "status",
+                "rejection_reason",
+                "approved_by",
+                "approved_at",
+                "updated_at",
+            ])
+
+            JobReviewHistory.objects.create(
+                job=updated_job,
+                previous_status=previous_status,
+                new_status=Job.Status.PENDING_APPROVAL,
+                reviewed_by=request.user,
+                notes=(
+                    "Employer edited the job details. "
+                    "The updated job was resubmitted for administrator approval."
+                ),
             )
 
-        return super().update(request, *args, **kwargs)
+        else:
+            # Preserve the existing status for draft and rejected jobs.
+            if updated_job.status != previous_status:
+                updated_job.status = previous_status
+                updated_job.save(update_fields=[
+                    "status",
+                    "updated_at",
+                ])
+
+        return Response(
+            JobSerializer(
+                updated_job,
+                context={"request": request},
+            ).data,
+            status=status.HTTP_200_OK,
+        )
 
 
 class EmployerJobSubmitView(generics.GenericAPIView):
