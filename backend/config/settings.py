@@ -217,9 +217,12 @@ REST_FRAMEWORK = {
     ],
 
     "DEFAULT_THROTTLE_RATES": {
-        "anon": "100/hour",
-        "user": "1000/hour",
-        "auth": "10/hour",
+        # General API protection
+        "anon": "300/hour",
+        "user": "3000/hour",
+
+        # Authentication endpoints using the auth scope
+        "auth": "30/hour",
     },
 }
 

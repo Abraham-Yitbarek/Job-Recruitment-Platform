@@ -20,6 +20,7 @@ import {
   Building2,
   ShieldCheck,
   Menu,
+  CalendarDays,
 } from 'lucide-react'
 
 import api from '../services/api'
@@ -678,7 +679,6 @@ function MainLayout() {
                       Home
                     </NavLink>
 
-                    {/* Find Jobs is only visible to authenticated job seekers. */}
                     {isAuthenticated && !isEmployer && (
                       <NavLink
                         to="/jobs"
@@ -739,14 +739,34 @@ function MainLayout() {
                         )}
 
                         {isEmployer && (
-                          <Link
-                            to="/employer/company"
-                            onClick={closeMenu}
-                            className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-                          >
-                            <BriefcaseBusiness size={18} />
-                            My Company
-                          </Link>
+                          <>
+                            <Link
+                              to="/employer/applications"
+                              onClick={closeMenu}
+                              className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                            >
+                              <FileText size={18} />
+                              Applications
+                            </Link>
+
+                            <Link
+                              to="/employer/interviews"
+                              onClick={closeMenu}
+                              className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                            >
+                              <CalendarDays size={18} />
+                              Interviews
+                            </Link>
+
+                            <Link
+                              to="/employer/company"
+                              onClick={closeMenu}
+                              className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                            >
+                              <BriefcaseBusiness size={18} />
+                              My Company
+                            </Link>
+                          </>
                         )}
                       </>
                     ) : (

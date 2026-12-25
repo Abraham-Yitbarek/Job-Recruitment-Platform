@@ -4,9 +4,11 @@ from django.shortcuts import get_object_or_404
 
 from rest_framework import generics, permissions
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.response import Response
 
 from apps.applications.models import ApplicationHistory, JobApplication
 from apps.companies.models import CompanyMembership
+from apps.notifications.services import send_interview_notification
 
 from .models import Interview, InterviewParticipant
 from .serializers import (
@@ -34,6 +36,37 @@ def has_company_permission(user, company):
         status=CompanyMembership.Status.ACTIVE,
         role__in=RECRUITER_ROLES,
     ).exists()
+
+
+def notify_interview_after_commit(interview, event):
+    """Send notifications only after the database transaction commits."""
+
+    interview_id = interview.pk
+
+    def send_notification():
+        try:
+            saved_interview = Interview.objects.select_related(
+                "application",
+                "application__applicant",
+                "application__job",
+                "application__job__company",
+            ).get(pk=interview_id)
+
+            send_interview_notification(
+                saved_interview,
+                event=event,
+            )
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception(
+                "Failed to send interview notification. "
+                "Interview ID: %s, event: %s",
+                interview_id,
+                event,
+            )
+
+    transaction.on_commit(send_notification, robust=True)
 
 
 class InterviewListCreateView(generics.ListCreateAPIView):
@@ -77,6 +110,7 @@ class InterviewListCreateView(generics.ListCreateAPIView):
 
         application = get_object_or_404(
             JobApplication.objects.select_for_update().select_related(
+                "applicant",
                 "job",
                 "job__company",
             ),
@@ -123,11 +157,13 @@ class InterviewListCreateView(generics.ListCreateAPIView):
                 notes="Interview scheduled.",
             )
 
+        notify_interview_after_commit(interview, "scheduled")
+
 
 class InterviewDetailView(generics.RetrieveUpdateAPIView):
     """
-    Allows applicants to view their interviews.
-    Only authorized company recruiters can update interviews.
+    Applicants can view their interviews.
+    Authorized company recruiters can update interviews.
     """
 
     serializer_class = InterviewSerializer
@@ -159,6 +195,7 @@ class InterviewDetailView(generics.RetrieveUpdateAPIView):
             application__job__company_id__in=company_ids,
         )
 
+    @transaction.atomic
     def update(self, request, *args, **kwargs):
         interview = self.get_object()
 
@@ -179,7 +216,27 @@ class InterviewDetailView(generics.RetrieveUpdateAPIView):
                 "Completed, cancelled, or no-show interviews cannot be edited."
             )
 
-        return super().update(request, *args, **kwargs)
+        previous_scheduled_at = interview.scheduled_at
+        previous_status = interview.status
+        previous_outcome = interview.outcome
+
+        response = super().update(request, *args, **kwargs)
+
+        interview.refresh_from_db()
+
+        if interview.scheduled_at != previous_scheduled_at:
+            notify_interview_after_commit(interview, "rescheduled")
+
+        if (
+            interview.status == Interview.Status.COMPLETED
+            and previous_status != Interview.Status.COMPLETED
+        ):
+            notify_interview_after_commit(interview, "completed")
+
+        if interview.outcome != previous_outcome:
+            notify_interview_after_commit(interview, "outcome_updated")
+
+        return response
 
 
 class InterviewCancelView(generics.GenericAPIView):
@@ -192,6 +249,7 @@ class InterviewCancelView(generics.GenericAPIView):
         interview = get_object_or_404(
             Interview.objects.select_for_update().select_related(
                 "application",
+                "application__applicant",
                 "application__job",
                 "application__job__company",
             ),
@@ -218,11 +276,11 @@ class InterviewCancelView(generics.GenericAPIView):
         interview.status = Interview.Status.CANCELLED
         interview.save(update_fields=["status", "updated_at"])
 
+        notify_interview_after_commit(interview, "cancelled")
+
         return self._response(interview)
 
     def _response(self, interview):
-        from rest_framework.response import Response
-
         serializer = InterviewSerializer(
             interview,
             context={"request": self.request},
