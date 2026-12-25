@@ -1,9 +1,12 @@
 
 import logging
+import mimetypes
 import os
 
 from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
+from django.db.models import Q
+from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 
@@ -16,9 +19,14 @@ from apps.jobs.models import Job
 from apps.notifications.models import Notification
 from apps.notifications.services import send_application_confirmation
 
-from .models import ApplicationHistory, JobApplication
+from .models import (
+    ApplicationHistory,
+    InternalRecruiterNote,
+    JobApplication,
+)
 from .serializers import (
     ApplicationHistorySerializer,
+    InternalRecruiterNoteSerializer,
     JobApplicationSerializer,
 )
 
@@ -285,9 +293,7 @@ class MyApplicationListCreateView(generics.ListCreateAPIView):
                 save=False,
             )
 
-            snapshot_storage = (
-                application.submitted_resume_file.storage
-            )
+            snapshot_storage = application.submitted_resume_file.storage
             snapshot_name = application.submitted_resume_file.name
 
             application.submitted_resume_filename = original_filename
@@ -316,7 +322,6 @@ class MyApplicationListCreateView(generics.ListCreateAPIView):
 
             raise
 
-        # Process notifications only after the outer transaction commits.
         transaction.on_commit(
             lambda application_id=application.id:
                 send_application_notifications(application_id)
@@ -326,7 +331,8 @@ class MyApplicationListCreateView(generics.ListCreateAPIView):
 class CompanyApplicationListView(generics.ListAPIView):
     """
     Allows active company owners, HR managers, and recruiters
-    to view applications submitted to their company's jobs.
+    to view, search, and filter applications submitted to
+    their company's jobs.
     """
 
     serializer_class = JobApplicationSerializer
@@ -340,14 +346,14 @@ class CompanyApplicationListView(generics.ListAPIView):
             user=self.request.user,
             status=CompanyMembership.Status.ACTIVE,
             role__in=RECRUITER_ROLES,
-        ).first()
+        ).select_related("company").first()
 
         if not membership:
             raise PermissionDenied(
                 "You do not have permission to view this company's applications."
             )
 
-        return JobApplication.objects.filter(
+        queryset = JobApplication.objects.filter(
             job__company=membership.company,
         ).select_related(
             "applicant",
@@ -355,6 +361,49 @@ class CompanyApplicationListView(generics.ListAPIView):
             "job__company",
             "resume",
         )
+
+        job_id = self.request.query_params.get("job")
+
+        if job_id:
+            if not Job.objects.filter(
+                pk=job_id,
+                company=membership.company,
+            ).exists():
+                raise ValidationError({
+                    "job": "The selected job does not belong to this company."
+                })
+
+            queryset = queryset.filter(job_id=job_id)
+
+        status_filter = self.request.query_params.get("status")
+
+        if status_filter:
+            valid_statuses = [
+                choice[0]
+                for choice in JobApplication.Status.choices
+            ]
+
+            if status_filter not in valid_statuses:
+                raise ValidationError({
+                    "status": "Invalid application status."
+                })
+
+            queryset = queryset.filter(status=status_filter)
+
+        search = self.request.query_params.get(
+            "search",
+            "",
+        ).strip()
+
+        if search:
+            queryset = queryset.filter(
+                Q(applicant__first_name__icontains=search)
+                | Q(applicant__last_name__icontains=search)
+                | Q(applicant__email__icontains=search)
+                | Q(job__title__icontains=search)
+            )
+
+        return queryset.distinct()
 
 
 class ApplicationDetailView(generics.RetrieveAPIView):
@@ -608,3 +657,124 @@ class ApplicationHistoryListView(generics.ListAPIView):
         return ApplicationHistory.objects.filter(
             application=application,
         ).select_related("changed_by")
+
+
+class InternalRecruiterNoteListCreateView(generics.ListCreateAPIView):
+    """
+    Allows authorized company recruiters to create and view
+    private notes for an application.
+
+    Applicants cannot access internal recruiter notes.
+    """
+
+    serializer_class = InternalRecruiterNoteSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_application(self):
+        application = get_object_or_404(
+            JobApplication.objects.select_related(
+                "job",
+                "job__company",
+            ),
+            pk=self.kwargs["pk"],
+        )
+
+        membership = CompanyMembership.objects.filter(
+            company=application.job.company,
+            user=self.request.user,
+            status=CompanyMembership.Status.ACTIVE,
+            role__in=RECRUITER_ROLES,
+        ).exists()
+
+        if not membership and not self.request.user.is_staff:
+            raise PermissionDenied(
+                "You do not have permission to access internal notes."
+            )
+
+        return application
+
+    def get_queryset(self):
+        application = self.get_application()
+
+        return InternalRecruiterNote.objects.filter(
+            application=application,
+        ).select_related("author")
+
+    def perform_create(self, serializer):
+        application = self.get_application()
+
+        serializer.save(
+            application=application,
+            author=self.request.user,
+        )
+
+
+class ApplicationResumeDownloadView(generics.GenericAPIView):
+    """
+    Securely allows the applicant, authorized company recruiters,
+    and staff to download the resume snapshot submitted with
+    an application.
+    """
+
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        application = get_object_or_404(
+            JobApplication.objects.select_related(
+                "applicant",
+                "job",
+                "job__company",
+            ),
+            pk=kwargs["pk"],
+        )
+
+        is_applicant = (
+            application.applicant_id == request.user.id
+        )
+
+        is_recruiter = CompanyMembership.objects.filter(
+            company=application.job.company,
+            user=request.user,
+            status=CompanyMembership.Status.ACTIVE,
+            role__in=RECRUITER_ROLES,
+        ).exists()
+
+        if not (
+            is_applicant
+            or is_recruiter
+            or request.user.is_staff
+        ):
+            raise PermissionDenied(
+                "You do not have permission to download this resume."
+            )
+
+        resume_file = application.submitted_resume_file
+
+        if not resume_file:
+            raise ValidationError({
+                "resume": "No submitted resume is available."
+            })
+
+        filename = (
+            application.submitted_resume_filename
+            or os.path.basename(resume_file.name)
+            or "resume"
+        )
+
+        filename = os.path.basename(filename)
+
+        content_type, _ = mimetypes.guess_type(filename)
+
+        try:
+            resume_file.open("rb")
+        except (FileNotFoundError, OSError):
+            raise ValidationError({
+                "resume": "The submitted resume file is unavailable."
+            })
+
+        return FileResponse(
+            resume_file,
+            as_attachment=True,
+            filename=filename,
+            content_type=content_type or "application/octet-stream",
+        )

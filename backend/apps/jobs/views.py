@@ -8,6 +8,7 @@ from rest_framework import generics, permissions, status
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
+from apps.applications.models import JobApplication
 from apps.companies.models import CompanyMembership
 
 from .models import (
@@ -28,8 +29,13 @@ def get_visible_jobs_for_user(user):
     """
     Return published jobs from verified companies to the public.
 
-    Authenticated active company members can also see all jobs
-    belonging to their companies. Staff can see every job.
+    Authenticated active company members can see all jobs
+    belonging to their companies.
+
+    Applicants can view jobs they have already applied for,
+    even if those jobs are no longer published.
+
+    Staff can see every job.
     """
     queryset = Job.objects.select_related(
         "company",
@@ -56,8 +62,14 @@ def get_visible_jobs_for_user(user):
         status=CompanyMembership.Status.ACTIVE,
     ).values_list("company_id", flat=True)
 
+    applied_job_ids = JobApplication.objects.filter(
+        applicant=user,
+    ).values_list("job_id", flat=True)
+
     return queryset.filter(
-        public_jobs | Q(company_id__in=company_ids)
+        public_jobs
+        | Q(company_id__in=company_ids)
+        | Q(id__in=applied_job_ids)
     ).distinct()
 
 

@@ -1,5 +1,4 @@
-
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Search,
   Filter,
@@ -21,6 +20,16 @@ import {
   AlertCircle,
   RefreshCw,
   Building2,
+  MapPin,
+  GraduationCap,
+  Award,
+  Languages,
+  ExternalLink,
+  User,
+  Briefcase,
+  Globe,
+  StickyNote,
+  Send,
 } from 'lucide-react'
 
 import applicationService from '../../services/applicationService'
@@ -55,19 +64,11 @@ const statusStyles = {
   WITHDRAWN: 'bg-slate-100 text-slate-600 ring-slate-300/30',
 }
 
-// These transitions match ApplicationStatusUpdateView in the backend.
 const allowedTransitions = {
   SUBMITTED: ['UNDER_REVIEW', 'SHORTLISTED', 'REJECTED'],
   UNDER_REVIEW: ['SHORTLISTED', 'REJECTED'],
-  SHORTLISTED: [
-    'INTERVIEW_SCHEDULED',
-    'OFFERED',
-    'REJECTED',
-  ],
-  INTERVIEW_SCHEDULED: [
-    'INTERVIEW_COMPLETED',
-    'REJECTED',
-  ],
+  SHORTLISTED: ['INTERVIEW_SCHEDULED', 'OFFERED', 'REJECTED'],
+  INTERVIEW_SCHEDULED: ['INTERVIEW_COMPLETED', 'REJECTED'],
   INTERVIEW_COMPLETED: ['OFFERED', 'REJECTED'],
   OFFERED: ['HIRED', 'REJECTED'],
   HIRED: [],
@@ -83,23 +84,16 @@ const avatarStyles = [
   'bg-rose-100 text-rose-700',
 ]
 
-// Use the actual candidate name returned by the backend.
-// Never derive a candidate's name from their email address.
-const getCandidateName = (application) => {
-  return (
-    application?.applicant_name?.trim() ||
-    'Name not provided'
-  )
-}
+const getCandidateName = (application) =>
+  application?.applicant_name?.trim() || 'Name not provided'
 
-const getInitials = (name) => {
-  return name
+const getInitials = (name) =>
+  name
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)
     .map((part) => part[0].toUpperCase())
     .join('') || 'C'
-}
 
 const formatDate = (date) => {
   if (!date) return 'Not available'
@@ -115,19 +109,67 @@ const formatDate = (date) => {
   })
 }
 
-const getResumeUrl = (application) => {
-  return application.submitted_resume_file || ''
+const formatDateTime = (date) => {
+  if (!date) return 'Date not available'
+
+  const parsed = new Date(date)
+
+  if (Number.isNaN(parsed.getTime())) return 'Date not available'
+
+  return parsed.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
 }
 
-const getResumeFilename = (application) => {
+const getResumeFilename = (application) =>
+  application?.submitted_resume_filename || 'Submitted resume'
+
+const hasResume = (application) =>
+  Boolean(application?.submitted_resume_file)
+
+const getCompanyId = (company) => company?.id ?? company?.pk
+
+const getProfile = (application) =>
+  application?.candidate_profile || null
+
+const getLocation = (profile) =>
+  [profile?.city, profile?.region, profile?.country]
+    .filter(Boolean)
+    .join(', ')
+
+const formatYearsExperience = (years) => {
+  if (years === null || years === undefined || years === '') {
+    return 'Not specified'
+  }
+
+  return `${years} ${Number(years) === 1 ? 'year' : 'years'}`
+}
+
+const getNoteAuthor = (note) =>
+  note?.author_name ||
+  note?.created_by_name ||
+  note?.author?.full_name ||
+  note?.author?.email ||
+  'Recruiter'
+
+const getNoteDate = (note) =>
+  note?.created_at || note?.created || note?.updated_at
+
+function SectionHeading({ icon: Icon, title }) {
   return (
-    application.submitted_resume_filename ||
-    'Submitted resume'
+    <div className="mb-3 flex items-center gap-2">
+      <Icon size={17} className="text-blue-700" />
+      <h4 className="text-sm font-bold text-slate-900">{title}</h4>
+    </div>
   )
 }
 
-const getCompanyId = (company) => {
-  return company?.id ?? company?.pk
+function EmptyDetail({ children }) {
+  return <p className="text-sm text-slate-400">{children}</p>
 }
 
 function ApplicationsPage() {
@@ -141,12 +183,22 @@ function ApplicationsPage() {
   const [activeApplication, setActiveApplication] = useState(null)
   const [modalTab, setModalTab] = useState('overview')
 
+  const [notes, setNotes] = useState([])
+  const [noteDraft, setNoteDraft] = useState('')
+  const [loadingNotes, setLoadingNotes] = useState(false)
+  const [savingNote, setSavingNote] = useState(false)
+  const [notesError, setNotesError] = useState('')
+
   const [loadingCompanies, setLoadingCompanies] = useState(true)
   const [loadingApplications, setLoadingApplications] = useState(false)
   const [updatingId, setUpdatingId] = useState(null)
+  const [downloadingResume, setDownloadingResume] = useState(false)
 
   const [errorMessage, setErrorMessage] = useState('')
   const [toastMessage, setToastMessage] = useState('')
+
+  const applicationsRequestId = useRef(0)
+  const notesRequestId = useRef(0)
 
   const triggerToast = (message) => {
     setToastMessage(message)
@@ -162,8 +214,7 @@ function ApplicationsPage() {
     () =>
       companies.find(
         (company) =>
-          String(getCompanyId(company)) ===
-          String(selectedCompanyId)
+          String(getCompanyId(company)) === String(selectedCompanyId)
       ),
     [companies, selectedCompanyId]
   )
@@ -207,18 +258,20 @@ function ApplicationsPage() {
     }
   }
 
-  const loadApplications = async (companyId) => {
+  const loadApplications = async (companyId, filters, requestId) => {
     if (!companyId) {
       setApplications([])
+      setLoadingApplications(false)
       return
     }
 
-    setLoadingApplications(true)
-    setErrorMessage('')
-
     try {
-      const response =
-        await applicationService.getCompanyApplications(companyId)
+      const response = await applicationService.getCompanyApplications(
+        companyId,
+        filters
+      )
+
+      if (requestId !== applicationsRequestId.current) return
 
       const applicationList = getList(response)
 
@@ -234,7 +287,11 @@ function ApplicationsPage() {
           ) || null
         )
       })
+
+      setErrorMessage('')
     } catch (error) {
+      if (requestId !== applicationsRequestId.current) return
+
       console.error('Failed to load company applications:', error)
 
       setApplications([])
@@ -244,7 +301,9 @@ function ApplicationsPage() {
           'Unable to load applications for this company.'
       )
     } finally {
-      setLoadingApplications(false)
+      if (requestId === applicationsRequestId.current) {
+        setLoadingApplications(false)
+      }
     }
   }
 
@@ -252,29 +311,91 @@ function ApplicationsPage() {
     loadCompanies()
   }, [])
 
+  // Backend filtering with a short debounce and stale-request protection.
   useEffect(() => {
-    if (selectedCompanyId) {
-      loadApplications(selectedCompanyId)
+    const requestId = ++applicationsRequestId.current
+
+    if (!selectedCompanyId) {
+      setApplications([])
+      setLoadingApplications(false)
+      return undefined
     }
-  }, [selectedCompanyId])
 
-  const allStatuses = useMemo(() => {
-    const available = Object.keys(statusLabels).filter(
-      (status) =>
-        applications.some(
-          (application) => application.status === status
+    setLoadingApplications(true)
+
+    const filters = {}
+
+    if (search.trim()) {
+      filters.search = search.trim()
+    }
+
+    if (statusFilter !== 'All') {
+      filters.status = statusFilter
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      loadApplications(selectedCompanyId, filters, requestId)
+    }, 300)
+
+    return () => {
+      window.clearTimeout(timeoutId)
+    }
+  }, [selectedCompanyId, search, statusFilter])
+
+  // Load private recruiter notes only when the notes tab is opened.
+  useEffect(() => {
+    if (!activeApplication?.id || modalTab !== 'notes') {
+      return undefined
+    }
+
+    const requestId = ++notesRequestId.current
+    let cancelled = false
+
+    const loadNotes = async () => {
+      setLoadingNotes(true)
+      setNotesError('')
+
+      try {
+        const response =
+          await applicationService.getInternalRecruiterNotes(
+            activeApplication.id
+          )
+
+        if (cancelled || requestId !== notesRequestId.current) return
+
+        setNotes(getList(response))
+      } catch (error) {
+        if (cancelled || requestId !== notesRequestId.current) return
+
+        console.error('Failed to load recruiter notes:', error)
+
+        setNotesError(
+          error.response?.data?.detail ||
+            'Unable to load internal recruiter notes.'
         )
-    )
+      } finally {
+        if (!cancelled && requestId === notesRequestId.current) {
+          setLoadingNotes(false)
+        }
+      }
+    }
 
-    return [
+    loadNotes()
+
+    return () => {
+      cancelled = true
+    }
+  }, [activeApplication?.id, modalTab])
+
+  const allStatuses = useMemo(
+    () => [
       'All',
       ...Object.keys(statusLabels).filter(
-        (status) =>
-          available.includes(status) ||
-          !['WITHDRAWN'].includes(status)
+        (status) => status !== 'WITHDRAWN'
       ),
-    ]
-  }, [applications])
+    ],
+    []
+  )
 
   const summaryCards = useMemo(() => {
     const count = (statuses) =>
@@ -286,7 +407,7 @@ function ApplicationsPage() {
       {
         label: 'Total Applications',
         value: applications.length,
-        description: 'All received applications',
+        description: 'Applications matching current filters',
         filterValue: 'All',
         Icon: FileText,
         iconStyle: 'bg-blue-50 text-blue-700',
@@ -325,36 +446,12 @@ function ApplicationsPage() {
     ]
   }, [applications])
 
-  const filteredApplications = useMemo(() => {
-    const query = search.toLowerCase().trim()
-
-    return applications.filter((application) => {
-      const candidateName = getCandidateName(application)
-      const email = application.applicant_email || ''
-      const jobTitle = application.job_title || ''
-      const companyName = application.company_name || ''
-
-      const matchesSearch =
-        !query ||
-        candidateName.toLowerCase().includes(query) ||
-        email.toLowerCase().includes(query) ||
-        jobTitle.toLowerCase().includes(query) ||
-        companyName.toLowerCase().includes(query)
-
-      const matchesStatus =
-        statusFilter === 'All' ||
-        application.status === statusFilter
-
-      return matchesSearch && matchesStatus
-    })
-  }, [applications, search, statusFilter])
+  const filteredApplications = applications
 
   const handleStatusChange = async (application, newStatus) => {
     const currentStatus = application.status
 
-    if (
-      !allowedTransitions[currentStatus]?.includes(newStatus)
-    ) {
+    if (!allowedTransitions[currentStatus]?.includes(newStatus)) {
       triggerToast('This status transition is not allowed.')
       return
     }
@@ -408,6 +505,17 @@ function ApplicationsPage() {
   const openModal = (application, tab = 'overview') => {
     setActiveApplication(application)
     setModalTab(tab)
+    setNotes([])
+    setNoteDraft('')
+    setNotesError('')
+  }
+
+  const closeModal = () => {
+    setActiveApplication(null)
+    setModalTab('overview')
+    setNotes([])
+    setNoteDraft('')
+    setNotesError('')
   }
 
   const handleCompanyChange = (event) => {
@@ -417,34 +525,139 @@ function ApplicationsPage() {
     setActiveApplication(null)
   }
 
-  const openResume = (application) => {
-    const resumeUrl = getResumeUrl(application)
+  const handleAddNote = async (event) => {
+    event.preventDefault()
 
-    if (!resumeUrl) {
-      triggerToast('No submitted resume is available.')
-      return
+    const content = noteDraft.trim()
+
+    if (!content || !activeApplication?.id) return
+
+    setSavingNote(true)
+    setNotesError('')
+
+    try {
+      const response = await applicationService.addInternalRecruiterNote(
+        activeApplication.id,
+        content
+      )
+
+      const createdNote = response?.data || response
+
+      if (createdNote && typeof createdNote === 'object') {
+        setNotes((previous) => [createdNote, ...previous])
+      } else {
+        const refreshed =
+          await applicationService.getInternalRecruiterNotes(
+            activeApplication.id
+          )
+        setNotes(getList(refreshed))
+      }
+
+      setNoteDraft('')
+      triggerToast('Internal recruiter note added.')
+    } catch (error) {
+      console.error('Failed to add recruiter note:', error)
+
+      setNotesError(
+        error.response?.data?.detail ||
+          error.response?.data?.content?.[0] ||
+          'Unable to save this internal note.'
+      )
+    } finally {
+      setSavingNote(false)
     }
-
-    window.open(resumeUrl, '_blank', 'noopener,noreferrer')
   }
 
-  const downloadResume = (application) => {
-    const resumeUrl = getResumeUrl(application)
+  const getResumeBlob = async (application) => {
+    if (!hasResume(application)) {
+      throw new Error('No submitted resume is available.')
+    }
 
-    if (!resumeUrl) {
+    const response =
+      await applicationService.downloadApplicationResume(application.id)
+
+    const data = response?.data ?? response
+
+    if (data instanceof Blob) {
+      return data
+    }
+
+    return new Blob([data], {
+      type:
+        response?.headers?.['content-type'] ||
+        'application/octet-stream',
+    })
+  }
+
+  const downloadResume = async (application) => {
+    if (!hasResume(application)) {
       triggerToast('No submitted resume is available.')
       return
     }
 
-    const link = document.createElement('a')
-    link.href = resumeUrl
-    link.download = getResumeFilename(application)
-    link.target = '_blank'
-    link.rel = 'noopener noreferrer'
+    setDownloadingResume(true)
 
-    document.body.appendChild(link)
-    link.click()
-    document.body.removeChild(link)
+    try {
+      const blob = await getResumeBlob(application)
+      const objectUrl = window.URL.createObjectURL(blob)
+
+      const link = document.createElement('a')
+      link.href = objectUrl
+      link.download = getResumeFilename(application)
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+
+      window.setTimeout(() => {
+        window.URL.revokeObjectURL(objectUrl)
+      }, 1000)
+    } catch (error) {
+      console.error('Failed to download submitted resume:', error)
+
+      triggerToast(
+        error.response?.data?.detail ||
+          error.message ||
+          'Unable to download the submitted resume.'
+      )
+    } finally {
+      setDownloadingResume(false)
+    }
+  }
+
+  const openResume = async (application) => {
+    if (!hasResume(application)) {
+      triggerToast('No submitted resume is available.')
+      return
+    }
+
+    setDownloadingResume(true)
+
+    try {
+      const blob = await getResumeBlob(application)
+      const objectUrl = window.URL.createObjectURL(blob)
+
+      const link = document.createElement('a')
+      link.href = objectUrl
+      link.target = '_blank'
+      link.rel = 'noopener noreferrer'
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+
+      window.setTimeout(() => {
+        window.URL.revokeObjectURL(objectUrl)
+      }, 60000)
+    } catch (error) {
+      console.error('Failed to open submitted resume:', error)
+
+      triggerToast(
+        error.response?.data?.detail ||
+          error.message ||
+          'Unable to open the submitted resume.'
+      )
+    } finally {
+      setDownloadingResume(false)
+    }
   }
 
   const resetFilters = () => {
@@ -452,10 +665,12 @@ function ApplicationsPage() {
     setStatusFilter('All')
   }
 
+  const profile = getProfile(activeApplication)
+
   return (
     <div className="min-h-screen bg-[#f6f8fc]">
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 flex max-w-[calc(100%-2rem)] items-center gap-3 rounded-2xl border border-blue-100 bg-slate-900 px-5 py-3.5 text-sm font-medium text-white shadow-xl">
+        <div className="fixed bottom-6 right-6 z-[70] flex max-w-[calc(100%-2rem)] items-center gap-3 rounded-2xl border border-blue-100 bg-slate-900 px-5 py-3.5 text-sm font-medium text-white shadow-xl">
           <CheckCircle2
             size={18}
             className="shrink-0 text-emerald-400"
@@ -465,7 +680,6 @@ function ApplicationsPage() {
       )}
 
       <div className="mx-auto max-w-[1440px] px-4 py-7 sm:px-6 lg:px-8 lg:py-9">
-        {/* Header */}
         <header className="mb-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
           <div>
             <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-blue-100 bg-blue-50 px-3.5 py-1.5">
@@ -501,7 +715,6 @@ function ApplicationsPage() {
           </div>
         </header>
 
-        {/* Company selector */}
         {!loadingCompanies && companies.length > 1 && (
           <section className="mb-7 rounded-2xl border border-slate-200/80 bg-white p-5 shadow-sm">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -548,7 +761,6 @@ function ApplicationsPage() {
           </div>
         )}
 
-        {/* Error */}
         {errorMessage && (
           <div className="mb-6 flex flex-col gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
@@ -565,7 +777,20 @@ function ApplicationsPage() {
               type="button"
               onClick={() => {
                 if (selectedCompanyId) {
-                  loadApplications(selectedCompanyId)
+                  const requestId = ++applicationsRequestId.current
+                  const filters = {}
+
+                  if (search.trim()) filters.search = search.trim()
+                  if (statusFilter !== 'All') {
+                    filters.status = statusFilter
+                  }
+
+                  setLoadingApplications(true)
+                  loadApplications(
+                    selectedCompanyId,
+                    filters,
+                    requestId
+                  )
                 } else {
                   loadCompanies()
                 }
@@ -578,7 +803,6 @@ function ApplicationsPage() {
           </div>
         )}
 
-        {/* Initial loading */}
         {loadingCompanies ? (
           <div className="rounded-2xl border border-slate-200 bg-white px-6 py-20 text-center shadow-sm">
             <RefreshCw
@@ -606,15 +830,14 @@ function ApplicationsPage() {
           </div>
         ) : (
           <>
-            {/* Summary cards */}
             <section className="mb-9">
               <div className="mb-5">
                 <h2 className="text-xl font-bold tracking-tight text-slate-900">
                   Application Overview
                 </h2>
                 <p className="mt-1 text-sm text-slate-500">
-                  A snapshot of your current hiring pipeline. Click a card to
-                  filter.
+                  A snapshot of applications matching your current filters.
+                  Click a card to filter.
                 </p>
               </div>
 
@@ -629,8 +852,7 @@ function ApplicationsPage() {
                     iconStyle,
                     accent,
                   }) => {
-                    const isSelected =
-                      statusFilter === filterValue
+                    const isSelected = statusFilter === filterValue
 
                     return (
                       <button
@@ -678,7 +900,6 @@ function ApplicationsPage() {
               </div>
             </section>
 
-            {/* Filters */}
             <section className="mb-6 rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm">
               <div className="mb-4 flex items-center justify-between">
                 <div>
@@ -706,9 +927,7 @@ function ApplicationsPage() {
                   <input
                     type="text"
                     value={search}
-                    onChange={(event) =>
-                      setSearch(event.target.value)
-                    }
+                    onChange={(event) => setSearch(event.target.value)}
                     placeholder="Search by candidate name, email, or job title..."
                     className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50/60 pl-11 pr-4 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 hover:border-slate-300 focus:border-blue-500 focus:bg-white focus:ring-4 focus:ring-blue-500/10"
                   />
@@ -762,7 +981,6 @@ function ApplicationsPage() {
               </div>
             </section>
 
-            {/* Applications list */}
             <section className="overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm">
               <div className="flex flex-col justify-between gap-3 border-b border-slate-100 px-6 py-5 sm:flex-row sm:items-center">
                 <div>
@@ -778,9 +996,7 @@ function ApplicationsPage() {
                 <span className="inline-flex w-fit items-center gap-2 rounded-xl bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-600">
                   <Users size={15} />
                   {filteredApplications.length}{' '}
-                  {filteredApplications.length === 1
-                    ? 'result'
-                    : 'results'}
+                  {filteredApplications.length === 1 ? 'result' : 'results'}
                 </span>
               </div>
 
@@ -896,9 +1112,7 @@ function ApplicationsPage() {
 
                             <button
                               type="button"
-                              onClick={() =>
-                                openModal(application, 'overview')
-                              }
+                              onClick={() => openModal(application, 'overview')}
                               className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 sm:flex-none"
                             >
                               <Eye size={17} />
@@ -907,10 +1121,8 @@ function ApplicationsPage() {
 
                             <button
                               type="button"
-                              onClick={() =>
-                                openModal(application, 'resume')
-                              }
-                              disabled={!getResumeUrl(application)}
+                              onClick={() => openModal(application, 'resume')}
+                              disabled={!hasResume(application)}
                               className="inline-flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none"
                             >
                               <FileText size={17} />
@@ -920,7 +1132,9 @@ function ApplicationsPage() {
                             <button
                               type="button"
                               onClick={() => downloadResume(application)}
-                              disabled={!getResumeUrl(application)}
+                              disabled={
+                                !hasResume(application) || downloadingResume
+                              }
                               title="Download submitted resume"
                               aria-label={`Download ${name}'s resume`}
                               className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:cursor-not-allowed disabled:opacity-40"
@@ -951,7 +1165,7 @@ function ApplicationsPage() {
                       : 'We could not find any applications matching your search. Try changing your search term or active filters.'}
                   </p>
 
-                  {applications.length > 0 && (
+                  {(search || statusFilter !== 'All') && (
                     <button
                       type="button"
                       onClick={resetFilters}
@@ -974,34 +1188,28 @@ function ApplicationsPage() {
         )}
       </div>
 
-      {/* Candidate Overview & Submitted Resume Modal */}
       {activeApplication && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
-          onClick={() => setActiveApplication(null)}
+          onClick={closeModal}
         >
           <div
-            className="w-full max-w-xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+            className="w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between border-b border-slate-100 p-6">
               <div className="flex min-w-0 items-center gap-4">
-                <div
-                  className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-full text-lg font-bold ${
-                    avatarStyles[
-                      Math.max(
-                        0,
-                        applications.findIndex(
-                          (item) =>
-                            String(item.id) ===
-                            String(activeApplication.id)
-                        )
-                      ) % avatarStyles.length
-                    ]
-                  }`}
-                >
-                  {getInitials(getCandidateName(activeApplication))}
-                </div>
+                {profile?.profile_picture ? (
+                  <img
+                    src={profile.profile_picture}
+                    alt={getCandidateName(activeApplication)}
+                    className="h-14 w-14 shrink-0 rounded-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-blue-100 text-lg font-bold text-blue-700">
+                    {getInitials(getCandidateName(activeApplication))}
+                  </div>
+                )}
 
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
@@ -1023,30 +1231,38 @@ function ApplicationsPage() {
                   <p className="mt-0.5 text-sm font-medium text-slate-600">
                     {activeApplication.job_title}
                   </p>
+
+                  {profile && getLocation(profile) && (
+                    <p className="mt-1 flex items-center gap-1 text-xs text-slate-500">
+                      <MapPin size={13} />
+                      {getLocation(profile)}
+                    </p>
+                  )}
                 </div>
               </div>
 
               <button
                 type="button"
                 aria-label="Close modal"
-                onClick={() => setActiveApplication(null)}
+                onClick={closeModal}
                 className="rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
               >
                 <X size={20} />
               </button>
             </div>
 
-            {/* Modal Tabs */}
-            <div className="flex gap-2 border-b border-slate-100 bg-slate-50/60 px-6 pt-3">
+            <div className="flex gap-2 overflow-x-auto border-b border-slate-100 bg-slate-50/60 px-6 pt-3">
               {[
-                { id: 'overview', label: 'Candidate Overview' },
+                { id: 'overview', label: 'Application' },
+                { id: 'profile', label: 'Professional Profile' },
                 { id: 'resume', label: 'Submitted Resume' },
+                { id: 'notes', label: 'Internal Notes' },
               ].map((tab) => (
                 <button
                   key={tab.id}
                   type="button"
                   onClick={() => setModalTab(tab.id)}
-                  className={`rounded-t-xl border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
+                  className={`shrink-0 rounded-t-xl border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
                     modalTab === tab.id
                       ? 'border-blue-700 bg-white text-blue-700'
                       : 'border-transparent text-slate-500 hover:text-slate-800'
@@ -1057,7 +1273,7 @@ function ApplicationsPage() {
               ))}
             </div>
 
-            <div className="max-h-[65vh] space-y-5 overflow-y-auto p-6">
+            <div className="max-h-[65vh] space-y-6 overflow-y-auto p-6">
               {modalTab === 'overview' ? (
                 <>
                   <div className="space-y-3 rounded-xl border border-slate-100 bg-slate-50 p-4 text-sm">
@@ -1119,33 +1335,32 @@ function ApplicationsPage() {
                       Update Stage
                     </h4>
 
-                    {(
-                      allowedTransitions[activeApplication.status] || []
-                    ).length > 0 ? (
+                    {(allowedTransitions[activeApplication.status] || [])
+                      .length > 0 ? (
                       <div className="mt-2.5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                        {allowedTransitions[
-                          activeApplication.status
-                        ].map((stage) => (
-                          <button
-                            key={stage}
-                            type="button"
-                            disabled={updatingId === activeApplication.id}
-                            onClick={() =>
-                              handleStatusChange(activeApplication, stage)
-                            }
-                            className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-50"
-                          >
-                            {updatingId === activeApplication.id ? (
-                              <RefreshCw
-                                size={13}
-                                className="animate-spin"
-                              />
-                            ) : (
-                              <Check size={14} />
-                            )}
-                            {statusLabels[stage]}
-                          </button>
-                        ))}
+                        {allowedTransitions[activeApplication.status].map(
+                          (stage) => (
+                            <button
+                              key={stage}
+                              type="button"
+                              disabled={updatingId === activeApplication.id}
+                              onClick={() =>
+                                handleStatusChange(activeApplication, stage)
+                              }
+                              className="flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700 disabled:opacity-50"
+                            >
+                              {updatingId === activeApplication.id ? (
+                                <RefreshCw
+                                  size={13}
+                                  className="animate-spin"
+                                />
+                              ) : (
+                                <Check size={14} />
+                              )}
+                              {statusLabels[stage]}
+                            </button>
+                          )
+                        )}
                       </div>
                     ) : (
                       <p className="mt-2 text-sm text-slate-500">
@@ -1155,7 +1370,245 @@ function ApplicationsPage() {
                     )}
                   </div>
                 </>
-              ) : (
+              ) : modalTab === 'profile' ? (
+                profile ? (
+                  <>
+                    <section>
+                      <SectionHeading
+                        icon={User}
+                        title="Professional Summary"
+                      />
+                      <p className="whitespace-pre-wrap text-sm leading-7 text-slate-600">
+                        {profile.professional_summary ||
+                          'The candidate has not added a professional summary.'}
+                      </p>
+                    </section>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
+                        <p className="text-xs font-medium text-slate-500">
+                          Experience
+                        </p>
+                        <p className="mt-1 font-bold text-slate-900">
+                          {formatYearsExperience(profile.years_experience)}
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
+                        <p className="text-xs font-medium text-slate-500">
+                          Location
+                        </p>
+                        <p className="mt-1 font-bold text-slate-900">
+                          {getLocation(profile) || 'Not specified'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <section>
+                      <SectionHeading
+                        icon={GraduationCap}
+                        title="Education"
+                      />
+
+                      {profile.education?.length > 0 ? (
+                        <div className="space-y-3">
+                          {profile.education.map((item, index) => (
+                            <div
+                              key={item.id || index}
+                              className="rounded-xl border border-slate-100 p-4"
+                            >
+                              <p className="font-semibold text-slate-900">
+                                {item.degree ||
+                                  item.qualification ||
+                                  'Education'}
+                              </p>
+                              <p className="mt-1 text-sm text-slate-600">
+                                {item.institution ||
+                                  item.school ||
+                                  'Institution not specified'}
+                              </p>
+                              {(item.field_of_study || item.field) && (
+                                <p className="mt-1 text-xs text-slate-500">
+                                  {item.field_of_study || item.field}
+                                </p>
+                              )}
+                              {(item.start_date || item.end_date) && (
+                                <p className="mt-2 text-xs text-slate-400">
+                                  {formatDate(item.start_date)} –{' '}
+                                  {item.is_current
+                                    ? 'Present'
+                                    : formatDate(item.end_date)}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <EmptyDetail>
+                          No education information provided.
+                        </EmptyDetail>
+                      )}
+                    </section>
+
+                    <section>
+                      <SectionHeading
+                        icon={Briefcase}
+                        title="Work Experience"
+                      />
+
+                      {profile.experience?.length > 0 ? (
+                        <div className="space-y-3">
+                          {profile.experience.map((item, index) => (
+                            <div
+                              key={item.id || index}
+                              className="rounded-xl border border-slate-100 p-4"
+                            >
+                              <p className="font-semibold text-slate-900">
+                                {item.job_title || item.position || 'Position'}
+                              </p>
+                              <p className="mt-1 text-sm text-slate-600">
+                                {item.company_name ||
+                                  item.company ||
+                                  'Company not specified'}
+                              </p>
+                              {item.location && (
+                                <p className="mt-1 text-xs text-slate-500">
+                                  {item.location}
+                                </p>
+                              )}
+                              {(item.start_date || item.end_date) && (
+                                <p className="mt-2 text-xs text-slate-400">
+                                  {formatDate(item.start_date)} –{' '}
+                                  {item.is_current
+                                    ? 'Present'
+                                    : formatDate(item.end_date)}
+                                </p>
+                              )}
+                              {item.description && (
+                                <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-600">
+                                  {item.description}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <EmptyDetail>
+                          No work experience provided.
+                        </EmptyDetail>
+                      )}
+                    </section>
+
+                    <section>
+                      <SectionHeading icon={Award} title="Skills" />
+
+                      {profile.skills?.length > 0 ? (
+                        <div className="flex flex-wrap gap-2">
+                          {profile.skills.map((item, index) => {
+                            const skillName =
+                              item.skill_name ||
+                              item.skill?.name ||
+                              item.name ||
+                              item.skill
+
+                            return skillName ? (
+                              <span
+                                key={item.id || index}
+                                className="rounded-lg bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700"
+                              >
+                                {skillName}
+                              </span>
+                            ) : null
+                          })}
+                        </div>
+                      ) : (
+                        <EmptyDetail>No skills provided.</EmptyDetail>
+                      )}
+                    </section>
+
+                    <section>
+                      <SectionHeading icon={Languages} title="Languages" />
+
+                      {profile.languages?.length > 0 ? (
+                        <div className="flex flex-wrap gap-2">
+                          {profile.languages.map((item, index) => {
+                            const languageName =
+                              item.language_name ||
+                              item.language?.name ||
+                              item.name ||
+                              item.language
+
+                            return languageName ? (
+                              <span
+                                key={item.id || index}
+                                className="rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700"
+                              >
+                                {languageName}
+                                {item.proficiency
+                                  ? ` · ${item.proficiency}`
+                                  : ''}
+                              </span>
+                            ) : null
+                          })}
+                        </div>
+                      ) : (
+                        <EmptyDetail>No languages provided.</EmptyDetail>
+                      )}
+                    </section>
+
+                    <section>
+                      <SectionHeading icon={Globe} title="Professional Links" />
+
+                      <div className="flex flex-col gap-3">
+                        {profile.linkedin_url && (
+                          <a
+                            href={profile.linkedin_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-2 break-all text-sm font-semibold text-blue-700 hover:underline"
+                          >
+                            <Globe size={16} />
+                            LinkedIn Profile
+                            <ExternalLink size={13} />
+                          </a>
+                        )}
+
+                        {profile.portfolio_url && (
+                          <a
+                            href={profile.portfolio_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-2 break-all text-sm font-semibold text-blue-700 hover:underline"
+                          >
+                            <Globe size={16} />
+                            Portfolio Website
+                            <ExternalLink size={13} />
+                          </a>
+                        )}
+
+                        {!profile.linkedin_url && !profile.portfolio_url && (
+                          <EmptyDetail>
+                            No professional links provided.
+                          </EmptyDetail>
+                        )}
+                      </div>
+                    </section>
+                  </>
+                ) : (
+                  <div className="py-10 text-center">
+                    <User
+                      size={32}
+                      className="mx-auto text-slate-300"
+                    />
+                    <h4 className="mt-3 font-bold text-slate-800">
+                      Professional profile unavailable
+                    </h4>
+                    <p className="mt-1 text-sm text-slate-500">
+                      This candidate has not provided a professional profile.
+                    </p>
+                  </div>
+                )
+              ) : modalTab === 'resume' ? (
                 <div className="space-y-4 rounded-xl border border-slate-200 bg-slate-50/70 p-5">
                   <div className="flex flex-col justify-between gap-4 border-b border-slate-200 pb-4 sm:flex-row sm:items-center">
                     <div className="flex min-w-0 items-center gap-3">
@@ -1175,22 +1628,31 @@ function ApplicationsPage() {
 
                     <button
                       type="button"
-                      disabled={!getResumeUrl(activeApplication)}
+                      disabled={!hasResume(activeApplication) || downloadingResume}
                       onClick={() => downloadResume(activeApplication)}
                       className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 text-xs font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      <Download size={15} />
+                      {downloadingResume ? (
+                        <RefreshCw size={15} className="animate-spin" />
+                      ) : (
+                        <Download size={15} />
+                      )}
                       Download CV
                     </button>
                   </div>
 
-                  {getResumeUrl(activeApplication) ? (
+                  {hasResume(activeApplication) ? (
                     <button
                       type="button"
+                      disabled={downloadingResume}
                       onClick={() => openResume(activeApplication)}
-                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-4 text-sm font-semibold text-blue-700 transition hover:bg-blue-50"
+                      className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl border border-blue-200 bg-white px-4 text-sm font-semibold text-blue-700 transition hover:bg-blue-50 disabled:opacity-50"
                     >
-                      <Eye size={17} />
+                      {downloadingResume ? (
+                        <RefreshCw size={17} className="animate-spin" />
+                      ) : (
+                        <Eye size={17} />
+                      )}
                       Open submitted CV
                     </button>
                   ) : (
@@ -1199,13 +1661,129 @@ function ApplicationsPage() {
                     </p>
                   )}
                 </div>
+              ) : (
+                <section>
+                  <div className="mb-4">
+                    <SectionHeading
+                      icon={StickyNote}
+                      title="Private Recruiter Notes"
+                    />
+                    <p className="text-xs leading-5 text-slate-500">
+                      These notes are for authorized company recruiters and
+                      are not visible to the candidate.
+                    </p>
+                  </div>
+
+                  <form
+                    onSubmit={handleAddNote}
+                    className="rounded-xl border border-slate-200 bg-slate-50 p-4"
+                  >
+                    <label
+                      htmlFor="recruiter-note"
+                      className="mb-2 block text-sm font-semibold text-slate-800"
+                    >
+                      Add an internal note
+                    </label>
+
+                    <textarea
+                      id="recruiter-note"
+                      value={noteDraft}
+                      onChange={(event) => setNoteDraft(event.target.value)}
+                      rows={4}
+                      maxLength={5000}
+                      placeholder="Write your evaluation, feedback, or discussion points..."
+                      className="w-full resize-y rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10"
+                    />
+
+                    <div className="mt-3 flex flex-col items-end justify-between gap-2 sm:flex-row sm:items-center">
+                      <span className="text-xs text-slate-400">
+                        {noteDraft.length}/5000 characters
+                      </span>
+
+                      <button
+                        type="submit"
+                        disabled={!noteDraft.trim() || savingNote}
+                        className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 text-sm font-semibold text-white transition hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {savingNote ? (
+                          <RefreshCw
+                            size={15}
+                            className="animate-spin"
+                          />
+                        ) : (
+                          <Send size={15} />
+                        )}
+                        Save Note
+                      </button>
+                    </div>
+                  </form>
+
+                  {notesError && (
+                    <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                      {notesError}
+                    </div>
+                  )}
+
+                  <div className="mt-6">
+                    <h4 className="mb-3 text-sm font-bold text-slate-900">
+                      Note History
+                    </h4>
+
+                    {loadingNotes ? (
+                      <div className="py-10 text-center">
+                        <RefreshCw
+                          size={24}
+                          className="mx-auto animate-spin text-blue-600"
+                        />
+                        <p className="mt-3 text-sm text-slate-500">
+                          Loading internal notes...
+                        </p>
+                      </div>
+                    ) : notes.length > 0 ? (
+                      <div className="space-y-3">
+                        {notes.map((note, index) => (
+                          <article
+                            key={note.id || index}
+                            className="rounded-xl border border-slate-100 bg-white p-4"
+                          >
+                            <div className="flex flex-col justify-between gap-1 sm:flex-row sm:items-center">
+                              <p className="text-sm font-bold text-slate-800">
+                                {getNoteAuthor(note)}
+                              </p>
+                              <p className="text-xs text-slate-400">
+                                {formatDateTime(getNoteDate(note))}
+                              </p>
+                            </div>
+
+                            <p className="mt-3 whitespace-pre-wrap text-sm leading-6 text-slate-600">
+                              {note.content || note.note || ''}
+                            </p>
+                          </article>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-dashed border-slate-200 px-5 py-10 text-center">
+                        <StickyNote
+                          size={26}
+                          className="mx-auto text-slate-300"
+                        />
+                        <p className="mt-3 text-sm font-semibold text-slate-700">
+                          No internal notes yet
+                        </p>
+                        <p className="mt-1 text-xs text-slate-400">
+                          Add a note to keep your recruitment team informed.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </section>
               )}
             </div>
 
             <div className="flex items-center justify-end gap-3 border-t border-slate-100 bg-slate-50/80 px-6 py-4">
               <button
                 type="button"
-                onClick={() => setActiveApplication(null)}
+                onClick={closeModal}
                 className="h-11 rounded-xl border border-slate-200 bg-white px-5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
               >
                 Close

@@ -1,10 +1,16 @@
 
 from django.utils import timezone
+
 from rest_framework import serializers
 
 from apps.resumes.models import Resume
+from apps.profiles.serializers import CandidateProfileSerializer
 
-from .models import ApplicationHistory, JobApplication
+from .models import (
+    ApplicationHistory,
+    InternalRecruiterNote,
+    JobApplication,
+)
 
 
 class JobApplicationSerializer(serializers.ModelSerializer):
@@ -14,6 +20,8 @@ class JobApplicationSerializer(serializers.ModelSerializer):
     )
 
     applicant_name = serializers.SerializerMethodField()
+
+    candidate_profile = serializers.SerializerMethodField()
 
     job_title = serializers.CharField(
         source="job.title",
@@ -55,6 +63,21 @@ class JobApplicationSerializer(serializers.ModelSerializer):
         full_name = f"{first_name} {last_name}".strip()
 
         return full_name or obj.applicant.email
+
+    def get_candidate_profile(self, obj):
+        profile = getattr(
+            obj.applicant,
+            "job_seeker_profile",
+            None,
+        )
+
+        if not profile:
+            return None
+
+        return CandidateProfileSerializer(
+            profile,
+            context=self.context,
+        ).data
 
     def validate_job(self, value):
         if value.status != value.Status.PUBLISHED:
@@ -107,3 +130,41 @@ class ApplicationHistorySerializer(serializers.ModelSerializer):
             field.name
             for field in ApplicationHistory._meta.fields
         )
+
+
+class InternalRecruiterNoteSerializer(serializers.ModelSerializer):
+    author_email = serializers.EmailField(
+        source="author.email",
+        read_only=True,
+    )
+
+    class Meta:
+        model = InternalRecruiterNote
+        fields = [
+            "id",
+            "application",
+            "author",
+            "author_email",
+            "content",
+            "created_at",
+            "updated_at",
+        ]
+
+        read_only_fields = [
+            "id",
+            "application",
+            "author",
+            "author_email",
+            "created_at",
+            "updated_at",
+        ]
+
+    def validate_content(self, value):
+        value = value.strip()
+
+        if not value:
+            raise serializers.ValidationError(
+                "Please enter a note."
+            )
+
+        return value

@@ -163,3 +163,36 @@ class ApplicationHistory(BaseModel):
             f"{self.application_id}: "
             f"{self.previous_status} → {self.new_status}"
         )
+
+class InternalRecruiterNote(BaseModel):
+    """Private notes written by authorized company recruiters."""
+
+    application = models.ForeignKey(
+        JobApplication,
+        on_delete=models.CASCADE,
+        related_name="internal_notes",
+    )
+
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="internal_recruiter_notes",
+    )
+
+    content = models.TextField()
+
+    class Meta:
+        ordering = ["-created_at"]
+
+        indexes = [
+            models.Index(
+                fields=["application", "created_at"],
+                name="recruiter_note_app_date_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"Internal note for {self.application_id} "
+            f"by {self.author_id}"
+        )

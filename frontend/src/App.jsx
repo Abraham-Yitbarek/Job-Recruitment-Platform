@@ -1,3 +1,4 @@
+
 import useAuthStore from './store/authStore'
 import { Navigate, Route, Routes } from 'react-router-dom'
 
@@ -32,6 +33,7 @@ import CompanyPage from './pages/employer/CompanyPage'
 import EmployerJobsPage from './pages/employer/JobsPage'
 import JobFormPage from './pages/employer/JobFormPage'
 import EmployerApplicationsPage from './pages/employer/ApplicationsPage'
+import EmployerInterviewsPage from './pages/employer/InterviewsPage'
 import TeamPage from './pages/employer/TeamPage'
 
 // Admin pages
@@ -175,6 +177,10 @@ function App() {
             <Route
               path="/employer/applications"
               element={<EmployerApplicationsPage />}
+            />
+            <Route
+              path="/employer/interviews"
+              element={<EmployerInterviewsPage />}
             />
           </Route>
 
